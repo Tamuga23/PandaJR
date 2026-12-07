@@ -13,14 +13,20 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   CalendarClock,
   CalendarPlus,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   HeartHandshake,
   ListChecks,
   Luggage,
+  PenLine,
+  Play,
+  Sparkles,
+  Square,
   Stethoscope,
   X,
 } from "lucide-react";
@@ -40,6 +46,15 @@ import { useOpenLoQueTocaRequest } from "@/lib/loQueToca";
 import { MAX_VALID_GESTATION_DAYS, PREGNANCY_DAYS, dueDateSummary, type GestationalAgeState } from "@/lib/pregnancy";
 import { TASK_OWNERS, taskWindow, type TaskKind, type TaskOwner, type TaskWithCategory } from "@/lib/tasks";
 import { WEEK_MAX, WEEK_MIN, formatLength, formatWeight, getWeek, lengthMeasure } from "@/lib/weeks";
+import {
+  buildUnconfirmedDailyLeaf,
+  buildWeekDailyLeaf,
+  getWeekSensory,
+  localDayOrdinal,
+  type DailyAction,
+  type DailyKind,
+  type DailyLeaf,
+} from "@/lib/dailyGarden";
 
 export type Role = "mama" | "papa";
 export type OwnerLabels = Record<TaskOwner, string>;
@@ -503,6 +518,15 @@ function WeekHeart({
   );
 }
 
+/** Etapas representativas para recorrer el crecimiento de la planta hasta la semana actual en ~2.5 s. */
+function buildGrowthReplaySteps(targetWeek: number): number[] {
+  const milestones = [1, 2, 4, 7, 11, 15, 19, 23, 27, 31, 35, 37, 40, 42].filter((w) => w < targetWeek);
+  const picked = milestones.length <= 7
+    ? milestones
+    : Array.from({ length: 7 }, (_, i) => milestones[Math.round((i * (milestones.length - 1)) / 6)]);
+  return [...new Set([1, ...picked, targetWeek])];
+}
+
 export function WeekHeader({
   ga,
   reader,
@@ -512,6 +536,7 @@ export function WeekHeader({
   partnerName,
   onOpenLink,
   missionsInToday = false,
+  dew = false,
 }: {
   ga: GestationalAgeState;
   reader: Role;
@@ -525,16 +550,69 @@ export function WeekHeader({
   onOpenLink?: (target: GuiaLinkTarget) => void;
   /** La misión de la semana real vive en «Hoy» (lista con casilla): aquí solo al explorar otra semana. */
   missionsInToday?: boolean;
+  /** true cuando hoy hubo cuidado en el jardín (hoja leída o tarea marcada hoy): muestra la gota de rocío. */
+  dew?: boolean;
 }) {
   const isMama = reader === "mama";
-  // La planta dice la semana real; sin confirmar, un brote neutro (no se inventa una semana).
+  const [replayWeek, setReplayWeek] = useState<number | null>(null);
+  const [replayAnnounce, setReplayAnnounce] = useState("");
+  const replayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopReplay = useCallback(() => {
+    if (replayTimerRef.current) {
+      clearTimeout(replayTimerRef.current);
+      replayTimerRef.current = null;
+    }
+    setReplayWeek(null);
+  }, []);
+
+  useEffect(() => () => {
+    if (replayTimerRef.current) clearTimeout(replayTimerRef.current);
+  }, []);
+
+  const startReplay = () => {
+    if (ga.source === "unknown" || typeof ga.weeks !== "number" || ga.weeks < 3) return;
+    if (replayWeek !== null) {
+      stopReplay();
+      return;
+    }
+    const target = ga.weeks;
+    const steps = buildGrowthReplaySteps(target);
+    setReplayAnnounce(`Recorriendo cómo creció la planta desde la semana 1 hasta la semana ${target}`);
+    let idx = 0;
+    setReplayWeek(steps[0]);
+    const tick = () => {
+      idx += 1;
+      if (idx >= steps.length) {
+        replayTimerRef.current = setTimeout(() => {
+          replayTimerRef.current = null;
+          setReplayWeek(null);
+        }, 520);
+        return;
+      }
+      setReplayWeek(steps[idx]);
+      replayTimerRef.current = setTimeout(tick, 380);
+    };
+    replayTimerRef.current = setTimeout(tick, 380);
+  };
+
+  const activePlantWeek = replayWeek ?? (ga.source === "unknown" ? undefined : ga.weeks);
+  const activePlantDays = replayWeek !== null ? 0 : ga.days;
+  // La planta dice la semana real (con sus días); durante el recorrido muestra cada etapa hasta llegar a hoy.
   const plant = (
-    <GrowingPlant week={ga.source === "unknown" ? undefined : ga.weeks} size={120} title="" className="-ms-2 shrink-0" />
+    <GrowingPlant
+      week={activePlantWeek}
+      days={activePlantDays}
+      dew={dew && replayWeek === null}
+      size={120}
+      title=""
+      className="-ms-2 shrink-0"
+    />
   );
-  // Anuncia la semana al explorar (el hito y la misión cambian con ella).
-  const live = explorer && (
+  // Anuncia la semana al explorar o al iniciar el recorrido de crecimiento.
+  const live = (explorer || replayAnnounce) && (
     <p className="sr-only" aria-live="polite">
-      {explorer.touched ? `Semana ${explorer.display}` : ""}
+      {replayWeek !== null ? replayAnnounce : explorer?.touched ? `Semana ${explorer.display}` : ""}
     </p>
   );
 
@@ -636,6 +714,30 @@ export function WeekHeader({
         <div className="min-w-[10rem] flex-1">
           {titleRow}
           {detail}
+          {typeof ga.weeks === "number" && ga.weeks >= 3 && !explorer?.exploring && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={startReplay}
+                className={`-ms-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-micro font-bold text-sage-ink transition-colors hover:bg-surface-hover ${FOCUS}`}
+              >
+                {replayWeek !== null ? (
+                  <>
+                    <Square size={12} className="fill-current" aria-hidden="true" />
+                    <span className="tabular-nums">Detener · viendo semana {replayWeek}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play size={13} className="fill-current" aria-hidden="true" />
+                    <span>Ver cómo ha crecido</span>
+                  </>
+                )}
+              </button>
+              {dew && replayWeek === null && (
+                <span className="text-micro font-medium text-ink-subtle">Rocío de hoy en su hoja</span>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {explorer && (
@@ -867,13 +969,213 @@ export function DiscussGroup({
 }
 
 // =====================================================================================
-// «Hoy» (R2 · paso 2): lo mínimo para hoy. A la vista, dos tareas —la más relevante de quien lee y la
-// de su pareja (o «De los dos»)— y la próxima cita; «Ver las N» despliega el resto de la semana en su
-// sitio. Lo del parto (36+) va antes; «Todas las tareas» (la hoja con los trimestres) cierra el bloque.
+// «La Hoja del Día» (Fase 1 · Jardín Vivo): una cápsula editorial diaria para que cada mañana la Guía
+// aporte algo nuevo (7 ángulos por semana en las semanas 1–42, o rotación diaria honesta sin semana).
+// Una sola caja `inset` (surface + line-strong, sin anidar tarjetas), viñeta botánica en trazo 1.5px
+// sage-ink y título en Alegreya sin eyebrow encima (The Title Speaks Alone Rule).
+// =====================================================================================
+
+function DailyVignette({ kind }: { kind: DailyKind }) {
+  const sw = 1.5;
+  return (
+    <svg
+      viewBox="0 0 40 40"
+      width={40}
+      height={40}
+      aria-hidden="true"
+      focusable="false"
+      className="mt-0.5 shrink-0 text-sage-ink"
+    >
+      <circle cx={20} cy={20} r={18.5} fill="var(--sage-wash)" stroke="var(--line-strong)" strokeWidth={1} />
+      {kind === "estreno" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 29.5 Q20 26.5 29 29.5" fill="none" />
+          <path d="M20 28 V15" fill="none" />
+          <path d="M20 19 C20 14 26.5 13 27.5 16.5 C26.5 20 22 20.5 20 19Z" fill="var(--sage)" fillOpacity={0.26} />
+          <path d="M20 21 C20 16.5 13.5 15.5 12.5 19 C13.5 22 18 22.5 20 21Z" fill="var(--sage)" fillOpacity={0.26} />
+        </g>
+      )}
+      {kind === "cuerpo" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 27 C13 17 21 12 29 13 C28 22 22 28 12 27Z" fill="var(--sage)" fillOpacity={0.24} />
+          <path d="M13 26.5 Q20.5 20 27 14.5" fill="none" strokeOpacity={0.65} />
+          <path d="M25.5 23.5 C27 25.5 27.4 26.7 27.4 27.7 A1.9 1.9 0 1 1 23.6 27.7 C23.6 26.7 24 25.5 25.5 23.5Z" fill="var(--surface-raised)" />
+        </g>
+      )}
+      {kind === "adentro" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M13 14.5 A9.5 9.5 0 1 0 27 14.5" fill="none" strokeOpacity={0.55} />
+          <ellipse cx={20} cy={21} rx={5.2} ry={3.8} transform="rotate(-18 20 21)" fill="var(--sage)" fillOpacity={0.28} />
+          <path d="M21.5 17.5 Q22.8 13.8 20.5 11.5" fill="none" />
+        </g>
+      )}
+      {kind === "claridad" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 30 V13" fill="none" />
+          <path d="M20 23 C20 18 27 17 28.5 20.5 C27 24 22.5 24.5 20 23Z" fill="var(--sage)" fillOpacity={0.24} />
+          <path d="M20 23 C20 18 13 17 11.5 20.5 C13 24 17.5 24.5 20 23Z" fill="var(--sage)" fillOpacity={0.24} />
+          <circle cx={20} cy={11.5} r={1.6} fill="var(--sage)" fillOpacity={0.35} />
+        </g>
+      )}
+      {kind === "equipo" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15.5 29.5 Q16.5 21 19.5 15.5" fill="none" />
+          <path d="M24.5 29.5 Q23.5 21 20.5 15.5" fill="none" />
+          <path d="M19.5 17.5 C15 14.5 11.5 16.5 12 20 C14.5 21.5 17.5 20 19.5 17.5Z" fill="var(--sage)" fillOpacity={0.24} />
+          <path d="M20.5 17.5 C25 14.5 28.5 16.5 28 20 C25.5 21.5 22.5 20 20.5 17.5Z" fill="var(--terracotta)" fillOpacity={0.28} stroke="var(--terracotta-ink)" />
+        </g>
+      )}
+      {kind === "futuro" && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 30 V19" fill="none" stroke="currentColor" strokeWidth={sw} />
+          <path d="M20 24 C23.5 22 25.5 23 26 25.5 C23.5 26.5 21.5 25.8 20 24Z" fill="var(--sage)" fillOpacity={0.24} stroke="currentColor" strokeWidth={sw} />
+          <path d="M20 24 C16.5 22 14.5 23 14 25.5 C16.5 26.5 18.5 25.8 20 24Z" fill="var(--sage)" fillOpacity={0.24} stroke="currentColor" strokeWidth={sw} />
+          <path
+            d="M20 19.5 C23.5 17.5 23 12.5 20 10.5 C17 12.5 16.5 17.5 20 19.5Z"
+            fill="var(--terracotta)"
+            stroke="var(--terracotta-ink)"
+            strokeWidth={sw}
+          />
+        </g>
+      )}
+      {kind === "cierre" && (
+        <g stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 29 Q19.5 20 25.5 11.5" fill="none" />
+          <path d="M17.5 24 C14 22 13 19 15 17.5 C17.5 18.5 18.2 21.5 17.5 24Z" fill="var(--sage)" fillOpacity={0.24} />
+          <path d="M20.5 19.5 C24 18.5 26.5 20.5 25.5 23 C23 23 21.2 21.5 20.5 19.5Z" fill="var(--sage)" fillOpacity={0.24} />
+          <path d="M23 15 C20.5 13 20.5 10.5 23 9.8 C25 11 24.8 13.5 23 15Z" fill="var(--sage)" fillOpacity={0.24} />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+export type DailyGardenProps = {
+  ga: GestationalAgeState;
+  reader: Role;
+  partnerName?: string;
+  wateredLeafId?: string;
+  onToggleWatered: (leafId: string) => void;
+  onAction: (action: DailyAction, leafId: string) => void;
+};
+
+export function DailyGardenBlock({
+  ga,
+  reader,
+  partnerName,
+  wateredLeafId,
+  onToggleWatered,
+  onAction,
+}: DailyGardenProps) {
+  const exactDay = ga.source === "dueDate" && typeof ga.weeks === "number" && typeof ga.days === "number";
+  const todayDayIndex = exactDay ? Math.min(6, Math.max(0, ga.days!)) : localDayOrdinal() % 7;
+
+  // Permite releer los días ya transcurridos de la semana actual (0..todayDayIndex) sin destripar mañana.
+  const [viewedOffset, setViewedOffset] = useState<{ key: string; day: number } | null>(null);
+  const weekKey = `${ga.source}-${ga.weeks ?? "u"}-${todayDayIndex}`;
+  const selectedDay = viewedOffset && viewedOffset.key === weekKey ? viewedOffset.day : todayDayIndex;
+
+  const leaf: DailyLeaf =
+    ga.source === "unknown" || typeof ga.weeks !== "number"
+      ? buildUnconfirmedDailyLeaf(reader, partnerName)
+      : buildWeekDailyLeaf({
+          week: ga.weeks,
+          dayIndex: exactDay ? selectedDay : todayDayIndex,
+          exactDay,
+          reader,
+          partnerName,
+        });
+
+  const isViewingToday = !exactDay || selectedDay === todayDayIndex;
+  const watered = isViewingToday && wateredLeafId === leaf.id;
+
+  const actionIcon =
+    leaf.action.kind === "ask-ai" ? (
+      <Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />
+    ) : leaf.action.kind === "journal" ? (
+      <PenLine size={16} strokeWidth={1.75} aria-hidden="true" />
+    ) : (
+      <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+    );
+
+  return (
+    <article aria-labelledby="hoy-hoja-titulo" className="mt-5 rounded-2xl border border-line-strong bg-surface p-4">
+      <div className="flex items-start gap-3">
+        <DailyVignette kind={leaf.kind} />
+        <div className="min-w-0 flex-1">
+          <h3 id="hoy-hoja-titulo" className="font-display text-subtitle text-balance text-ink">
+            {leaf.title}
+          </h3>
+          <p className="mt-0.5 text-micro font-medium text-ink-subtle tabular-nums">{leaf.subtitle}</p>
+        </div>
+      </div>
+
+      <p className="mt-3 text-body text-pretty text-ink">{leaf.body}</p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <RowButton tone="primary" onClick={() => onAction(leaf.action, leaf.id)}>
+          {actionIcon}
+          {leaf.action.label}
+        </RowButton>
+        {isViewingToday && (
+          <RowButton
+            tone="default"
+            aria-pressed={watered}
+            onClick={() => onToggleWatered(leaf.id)}
+          >
+            {watered && <Check size={16} strokeWidth={2} className="text-sage-ink" aria-hidden="true" />}
+            {watered ? "Leída hoy" : "Marcar leída"}
+          </RowButton>
+        )}
+      </div>
+
+      {exactDay && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-2.5">
+          <p className="text-micro font-medium text-ink-subtle tabular-nums">
+            {isViewingToday
+              ? todayDayIndex < 6
+                ? `Hoja ${todayDayIndex + 1} de 7 de esta semana · Mañana se abre una nueva`
+                : "Última hoja de esta semana · Mañana estrenan semana"
+              : `Releyendo el día ${selectedDay + 1} de esta semana`}
+          </p>
+          {todayDayIndex > 0 && (
+            <div className="-my-1.5 flex items-center gap-1">
+              {selectedDay > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewedOffset({ key: weekKey, day: selectedDay - 1 })}
+                  className={`inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 text-micro font-bold text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink ${FOCUS}`}
+                >
+                  <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" />
+                  Día {selectedDay}
+                </button>
+              )}
+              {!isViewingToday && (
+                <button
+                  type="button"
+                  onClick={() => setViewedOffset(null)}
+                  className={`inline-flex min-h-11 items-center gap-1 rounded-full px-2.5 text-micro font-bold text-terracotta-ink transition-colors hover:bg-surface-hover ${FOCUS}`}
+                >
+                  Volver a hoy
+                  <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+// =====================================================================================
+// «Hoy» (R2 · paso 2): lo mínimo para hoy. A la vista, «La Hoja del Día», dos tareas —la más relevante
+// de quien lee y la de su pareja (o «De los dos»)— y la próxima cita; «Ver las N» despliega el resto en su
+// sitio. Lo del parto (36+) o una cita inminente va antes; «Todas las tareas» cierra el bloque.
 // =====================================================================================
 
 export type TodayGroup = { id: "mine" | "partner" | "both"; title: string; rows: TaskRowModel[] };
-export type NextEventInfo = { title: string; when: string; relative: string; byName?: string; byRole?: Role };
+export type NextEventInfo = { title: string; when: string; relative: string; byName?: string; byRole?: Role; imminent?: boolean };
 export type SinceLastVisit = { name?: string; role?: Role; text: string; titles: string[] } | null;
 /** Entrada a la hoja «Todas las tareas»: progreso total y dónde vive (SyncBadge). */
 export type AllTasksEntry = {
@@ -974,6 +1276,7 @@ export function TodayBlock({
   readings = [],
   onToggleRead,
   onOpenReadings,
+  dailyGarden,
 }: {
   weekKnown: boolean;
   reader: Role;
@@ -1012,6 +1315,8 @@ export function TodayBlock({
   onToggleRead?: (id: string) => void;
   /** «Todas las lecturas»: la biblioteca en Juntos. */
   onOpenReadings?: () => void;
+  /** «La Hoja del Día»: cápsula diaria que cambia cada mañana. */
+  dailyGarden?: DailyGardenProps;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -1114,6 +1419,10 @@ export function TodayBlock({
         </div>
       )}
 
+      {/* Si no hay una cita hoy/mañana, «La Hoja del Día» abre «Hoy» con algo nuevo cada mañana; si hay cita
+          inminente, «Próxima cita» pasa delante y la hoja queda justo debajo. */}
+      {dailyGarden && !nextEvent?.imminent && <DailyGardenBlock {...dailyGarden} />}
+
       {/* Próxima cita (solo futura): lo más urgente del día va antes que la lista (crítica 2026-10-13). */}
       <div className="mt-6">
         <GroupHeading title="Próxima cita" />
@@ -1163,6 +1472,8 @@ export function TodayBlock({
           />
         )}
       </div>
+
+      {dailyGarden && nextEvent?.imminent && <DailyGardenBlock {...dailyGarden} />}
 
       {/* Lo que toca esta semana (una sola lista): la misión de quien lee, la de los dos y las tareas, cada
           una con casilla y dueño. Dos tareas a la vista y el resto a un toque. */}
@@ -1305,17 +1616,29 @@ export function FetalCard({
   theme: "frutas" | "geek";
 }) {
   const info = getWeek(week);
+  const sensory = getWeekSensory(week);
   const measure = lengthMeasure(week);
   const title =
-    realWeek === undefined ? `Lo típico en la semana ${week}` : week === realWeek ? "El bebé esta semana" : `El bebé en la semana ${week}`;
-  const fact = "flex items-baseline justify-between gap-4 py-2";
+    realWeek === undefined
+      ? `Lo típico en la semana ${week}`
+      : week === realWeek
+        ? week <= 2
+          ? "El cuerpo esta semana"
+          : "El bebé esta semana"
+        : week <= 2
+          ? `El cuerpo en la semana ${week}`
+          : `El bebé en la semana ${week}`;
+  const fact = "flex items-baseline justify-between gap-4 py-2.5";
+  const scaleX = sensory.fullTermRatio !== null ? Math.round((4 + 312 * sensory.fullTermRatio) * 10) / 10 : null;
 
   return (
     <section aria-labelledby="guia-fetal-title">
       <h2 id="guia-fetal-title" className="font-display text-subtitle text-ink">
         {title}
       </h2>
-      <dl className="mt-2 divide-y divide-line">
+      <p className="mt-1.5 text-body text-pretty text-ink-muted">{sensory.doingNow}</p>
+
+      <dl className="mt-3 divide-y divide-line border-t border-line">
         <div className={fact}>
           <dt className="text-meta text-ink-muted">
             Longitud
@@ -1336,8 +1659,36 @@ export function FetalCard({
           <dt className="shrink-0 text-meta text-ink-muted">Tamaño aproximado</dt>
           <dd className="min-w-0 text-right text-body font-medium text-ink">{theme === "geek" ? info.size.geek : info.size.fruta}</dd>
         </div>
+        <div className="py-2.5">
+          <dt className="text-meta text-ink-muted">En marcha ahora</dt>
+          <dd className="mt-1 text-meta font-medium text-ink">{sensory.capabilities.join(" · ")}</dd>
+        </div>
       </dl>
-      {info.note && <p className="mt-2 text-micro font-medium text-ink-subtle">{info.note}</p>}
+
+      {scaleX !== null && (
+        <div className="mt-1 border-t border-line pt-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-micro font-medium text-ink-subtle tabular-nums">
+            <span>Proporción hoy: {formatLength(info)}</span>
+            <span>~51.7 cm a término</span>
+          </div>
+          <svg
+            viewBox="0 0 320 18"
+            className="mt-1.5 h-4.5 w-full text-sage-ink"
+            aria-hidden="true"
+            focusable="false"
+          >
+            {/* Referencia punteada hasta la talla promedio al nacer */}
+            <line x1={4} y1={9} x2={316} y2={9} stroke="var(--line-strong)" strokeWidth={1.5} strokeDasharray="3 3" strokeLinecap="round" />
+            <line x1={4} y1={5} x2={4} y2={13} stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+            <line x1={316} y1={5} x2={316} y2={13} stroke="var(--line-strong)" strokeWidth={1.5} strokeLinecap="round" />
+            {/* Tramo real alcanzado en esta semana */}
+            <line x1={4} y1={9} x2={scaleX} y2={9} stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+            <circle cx={scaleX} cy={9} r={3.2} fill="var(--sage-wash)" stroke="currentColor" strokeWidth={1.5} />
+          </svg>
+        </div>
+      )}
+
+      {info.note && <p className="mt-2.5 text-micro font-medium text-ink-subtle">{info.note}</p>}
     </section>
   );
 }

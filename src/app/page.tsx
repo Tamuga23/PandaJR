@@ -133,6 +133,10 @@ import { publishDiscuss, requestOpenDiscuss } from "@/lib/guiaDiscuss";
 import { publishLoQueToca, requestOpenLoQueToca } from "@/lib/loQueToca";
 import { readingForLabel, weekReadings } from "@/lib/lecturas";
 import { useReadings } from "@/lib/useReadings";
+import { isWateredToday, readWateredLeaves, toggleWateredToday, type DailyAction } from "@/lib/dailyGarden";
+import { requestJournalDraft } from "@/lib/journalDraft";
+import { DailySparkSection } from "@/components/DailySparkSection";
+import { getCareGesturesForMood, type CareGesture } from "@/lib/dailySpark";
 import { laborTarget, missionLink, type GuiaLinkTarget } from "@/lib/tools";
 import { getWeek } from "@/lib/weeks";
 import { GrowingPlant } from "@/components/GrowingPlant";
@@ -2140,9 +2144,9 @@ export default function PandaJrApp() {
 
   // Abrazos de la pareja: también los que llegaron con la app cerrada (últimas 48 h, sin repetir).
   const nudgeSinceRef = useRef<{ pid: string; since: Date } | null>(null);
-  const pendingHugsRef = useRef<{ who: string; role?: "mama" | "papa"; at: Date }[]>([]);
-  // El abrazo que llegó: tarjeta visible hasta que se cierra (antes, un aviso de 6 s al pie). `id` (la hora
-  // del último abrazo) vuelve a montar la tarjeta con cada abrazo nuevo, y el momento se repite.
+  const pendingHugsRef = useRef<{ who: string; role?: "mama" | "papa"; note?: string; at: Date }[]>([]);
+  // El abrazo (o gesto de cuidado) que llegó: tarjeta visible hasta que se cierra. `id` (la hora
+  // del último envío) vuelve a montar la tarjeta con cada uno nuevo, y el momento de los monogramas se repite.
   const [hugMoment, setHugMoment] = useState<{ id: number; from: string; role?: "mama" | "papa"; message: string; when?: string } | null>(null);
   const hugFlushRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (hugFlushRef.current) clearTimeout(hugFlushRef.current); }, []);
@@ -2158,7 +2162,12 @@ export default function PandaJrApp() {
       const seen = readStored<number | null>(nudgeSeenKey(pid), null);
       if (typeof seen !== "number" || n.createdAt.getTime() > seen) writeStored(nudgeSeenKey(pid), n.createdAt.getTime());
       // Los que llegan juntos (al abrir la app) se anuncian en un solo aviso.
-      pendingHugsRef.current.push({ who, role: n.fromRole === "mama" || n.fromRole === "papa" ? n.fromRole : undefined, at: n.createdAt });
+      pendingHugsRef.current.push({
+        who,
+        role: n.fromRole === "mama" || n.fromRole === "papa" ? n.fromRole : undefined,
+        note: n.note,
+        at: n.createdAt,
+      });
       if (hugFlushRef.current) clearTimeout(hugFlushRef.current);
       hugFlushRef.current = setTimeout(() => {
         const hugs = pendingHugsRef.current;
@@ -2168,9 +2177,12 @@ export default function PandaJrApp() {
         const old = Date.now() - hugs[0].at.getTime() > 2 * 60 * 1000;
         const names = Array.from(new Set(hugs.map((h) => h.who)));
         const from = names.length === 1 ? names[0] : "Tu pareja";
-        const message = hugs.length === 1
-          ? `${from} te mandó un abrazo`
-          : `${from} te mandó ${hugs.length} abrazos${old ? " mientras no estabas" : ""}`;
+        const lastWithNote = [...hugs].reverse().find((h) => Boolean(h.note));
+        const message = lastWithNote?.note
+          ? `${from}: «${lastWithNote.note}»`
+          : hugs.length === 1
+            ? `${from} te mandó un abrazo`
+            : `${from} te mandó ${hugs.length} abrazos${old ? " mientras no estabas" : ""}`;
         setHugMoment({ id: last.at.getTime(), from, role: names.length === 1 ? last.role : undefined, message, when: old ? formatRelative(last.at) : "Ahora" });
         try { navigator.vibrate?.([40, 60, 40]); } catch { /* sin vibración */ }
       }, 80);
@@ -2613,7 +2625,7 @@ export default function PandaJrApp() {
       setAvisosSeen({ pid, at });
     }
   };
-  // Cada aviso abre lo que cambió: la herramienta de Juntos, la Agenda o la Guía (tareas y ánimo).
+  // Cada aviso abre lo que cambió: la herramienta de Juntos, la Agenda o la sección concreta de la Guía.
   const openAviso = (item: Activity) => {
     setAvisosOpen(null);
     const tool = item.kind === "journal" ? "diario" : item.kind === "name" || item.kind === "match" ? "nombres" : item.kind === "kicks" ? "patadas" : null;
@@ -2621,7 +2633,21 @@ export default function PandaJrApp() {
       openTool(tool);
       return;
     }
-    goToTab(item.kind === "event" ? "agenda" : "planificacion", true);
+    if (item.kind === "event") {
+      goToTab("agenda", true);
+      return;
+    }
+    if (item.kind === "spark" || item.kind === "mood") {
+      const targetId = item.kind === "spark" ? "guia-spark-title" : "guia-mom-title";
+      goToTab("planificacion", false);
+      setTimeout(() => {
+        const el = document.getElementById(targetId);
+        el?.scrollIntoView({ block: "center" });
+        el?.focus({ preventScroll: true });
+      }, 40);
+      return;
+    }
+    goToTab("planificacion", true);
   };
 
   /** «Devolver el abrazo» desde la tarjeta del abrazo: el mismo envío que «Mandar un abrazo». */
@@ -2758,6 +2784,10 @@ export default function PandaJrApp() {
             onOpenTool={openTool}
             onGoToAgenda={() => goToTab("agenda", true)}
             onBookStudy={(preset) => agendaRef.current?.openNew(preset)}
+            onAskPandaIA={(question) => {
+              setAiInitialQuery(question);
+              goToTab("pandaia", true);
+            }}
           />
         </div>
         <div className={activeTab === "agenda" ? "block w-full h-full" : "hidden"}>
@@ -3033,6 +3063,9 @@ const MOOD_OPTIONS: { emoji: string; label: string }[] = [
   { emoji: "🧘‍♀️", label: "Tranquila" },
   { emoji: "🤰", label: "Pensando en el bebé" },
 ];
+const PRIMARY_MOODS = MOOD_OPTIONS.slice(0, 4);
+const QUICK_TAP_MOODS = MOOD_OPTIONS.slice(0, 3);
+const EXTRA_MOODS = MOOD_OPTIONS.slice(4);
 const moodLabel = (emoji?: string) => MOOD_OPTIONS.find((m) => m.emoji === emoji)?.label;
 
 function MomStatusCard({
@@ -3042,6 +3075,7 @@ function MomStatusCard({
   partner,
   showToast,
   onRequestLink,
+  onInteractedToday,
 }: {
   profile: UserProfile;
   remoteMomStatus: MomStatus | null;
@@ -3050,13 +3084,15 @@ function MomStatusCard({
   partner: PartnerInfo;
   showToast: ShowToast;
   onRequestLink: () => void;
+  onInteractedToday?: () => void;
 }) {
   const [isEditing, setIsEditing] = React.useState(false);
+  const [showMoreMoods, setShowMoreMoods] = React.useState(false);
   const [text, setText] = React.useState("");
   const [emoji, setEmoji] = React.useState("");
   // Sin vínculo, el estado de la mamá vive en este teléfono.
   const [localStatus, setLocalStatus] = React.useState<LocalMomStatus | null>(() => readStored<LocalMomStatus | null>(LS_MOM_STATUS, null));
-  const [hugSent, setHugSent] = React.useState(false);
+  const [sentFeedbackId, setSentFeedbackId] = React.useState<string | null>(null);
   const hugTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (hugTimerRef.current) clearTimeout(hugTimerRef.current); }, []);
   const now = useNow(60_000);
@@ -3074,20 +3110,22 @@ function MomStatusCard({
       ? { text: localStatus.statusText, emoji: localStatus.emoji, at: new Date(localStatus.updatedAt) }
       : null;
 
-  const handleSave = () => {
-    const chosen = emoji;
-    // Sin ánimo ni texto no hay nada que guardar (nunca un «Me siento bien» que nadie dijo).
-    if (!chosen && !text.trim()) return;
-    const statusText = text.trim() || moodLabel(chosen) || "";
+  const updatedToday = Boolean(status?.at && toISODate(status.at) === toISODate(now));
+
+  const persistMood = (chosenEmoji: string, rawNote: string) => {
+    if (!chosenEmoji && !rawNote.trim()) return;
+    const statusText = rawNote.trim() || moodLabel(chosenEmoji) || "";
     setIsEditing(false);
+    setShowMoreMoods(false);
+    onInteractedToday?.();
     const pid = profile.pregnancyId;
     if (linked && pid) {
       const attempt = () => {
-        saveMomStatus(pid, statusText, chosen).catch(() => showToast("No pudimos compartir tu estado.", attempt, "Reintentar"));
+        saveMomStatus(pid, statusText, chosenEmoji).catch(() => showToast("No pudimos compartir tu estado.", attempt, "Reintentar"));
       };
       attempt();
       const uid = partner.myUid ?? currentUid();
-      if (uid) logActivity(pid, { uid, name: profile.name, role: profile.role }, "mood", `actualizó cómo se siente: «${moodLabel(chosen) || statusText}»`);
+      if (uid) logActivity(pid, { uid, name: profile.name, role: profile.role }, "mood", `actualizó cómo se siente: «${moodLabel(chosenEmoji) || statusText}»`);
       showToast(
         isOffline()
           ? "Sin conexión: tu estado se compartirá al volver la señal (no cierres la app)"
@@ -3099,45 +3137,60 @@ function MomStatusCard({
       );
       return;
     }
-    const next: LocalMomStatus = { statusText, emoji: chosen, updatedAt: Date.now() };
+    const next: LocalMomStatus = { statusText, emoji: chosenEmoji, updatedAt: Date.now() };
     setLocalStatus(next);
     writeStored(LS_MOM_STATUS, next);
     showToast("Estado guardado solo en este teléfono");
   };
 
-  const sendHug = () => {
+  const handleSave = () => persistMood(emoji, text);
+
+  const sendCareTouch = (id: string, note?: string, chipLabel?: string) => {
     const pid = profile.pregnancyId;
-    if (!pid || hugSent) return;
+    if (!pid || sentFeedbackId) return;
     const uid = partner.myUid ?? currentUid();
     if (!uid) {
       showToast("Aún estamos conectando este teléfono. Inténtalo en unos segundos.");
       return;
     }
     const to = partner.partnerName || "tu pareja";
-    setHugSent(true);
+    setSentFeedbackId(id);
+    onInteractedToday?.();
     if (hugTimerRef.current) clearTimeout(hugTimerRef.current);
-    hugTimerRef.current = setTimeout(() => setHugSent(false), 8000);
+    hugTimerRef.current = setTimeout(() => setSentFeedbackId(null), 8000);
     const attempt = () => {
-      sendNudge(pid, { uid, name: profile.name, role: profile.role }, "hug").catch(() =>
-        showToast(`No pudimos enviar el abrazo a ${to}.`, attempt, "Reintentar")
+      sendNudge(pid, { uid, name: profile.name, role: profile.role }, "hug", note).catch(() =>
+        showToast(`No pudimos enviar el mensaje a ${to}.`, attempt, "Reintentar")
       );
     };
     attempt();
-    logActivity(pid, { uid, name: profile.name, role: profile.role }, "hug", "te mandó un abrazo");
-    showToast(isOffline()
-      ? `Sin conexión: el abrazo a ${to} se enviará al volver la señal (no cierres la app)`
-      : `Abrazo enviado a ${to}. Lo verá aunque ahora no tenga la app abierta`);
+    logActivity(
+      pid,
+      { uid, name: profile.name, role: profile.role },
+      "hug",
+      chipLabel ? `te envió un gesto: «${chipLabel}»` : "te mandó un abrazo"
+    );
+    showToast(
+      isOffline()
+        ? `Sin conexión: se enviará a ${to} al volver la señal (no cierres la app)`
+        : note
+          ? `Gesto enviado a ${to}: «${chipLabel ?? note}»`
+          : `Abrazo enviado a ${to}. Lo verá aunque ahora no tenga la app abierta`
+    );
     try { navigator.vibrate?.(30); } catch { /* sin vibración */ }
   };
 
+  const sendHug = () => sendCareTouch("hug");
+  const sendGesture = (g: CareGesture) => sendCareTouch(g.id, g.message, g.chipLabel);
+
   const waitingRemote = linked && !status && !remoteLoaded;
   const subtitle = status
-    ? `${status.at ? `Actualizado ${formatRelative(status.at, now)}` : "Sin fecha de actualización"}${linked ? "" : " · solo en este teléfono"}`
+    ? `${status.at ? `${updatedToday ? "Hoy · " : ""}Actualizado ${formatRelative(status.at, now)}` : "Sin fecha de actualización"}${linked ? "" : " · solo en este teléfono"}`
     : waitingRemote
       ? isOffline() ? "Sin conexión" : "Cargando…"
       : !linked
         ? isMama ? "Solo en este teléfono" : "Sin vincular"
-        : isMama ? "Aún no lo has compartido" : "Sin actualizaciones";
+        : isMama ? "Aún no lo has compartido hoy" : "Sin actualizaciones";
 
   const body = status
     ? `«${status.text}»`
@@ -3145,28 +3198,31 @@ function MomStatusCard({
       ? isOffline() ? "Sin conexión: no podemos mostrar el estado compartido ahora." : "Cargando el estado compartido…"
       : !linked
       ? isMama
-        ? "Aún no has anotado cómo te sientes."
-        : "Cuando vincules este teléfono con tu pareja, aquí verás cómo se siente."
+        ? "Toca en un segundo cómo amaneciste hoy."
+        : "Cuando vincules este teléfono con tu pareja, aquí verás cómo se siente y podrás enviarle gestos de apoyo."
       : isMama
-        ? `Cuéntale a ${partnerLabel} cómo te sientes hoy.`
+        ? `Cuéntale en un toque a ${partnerLabel} cómo te sientes hoy.`
         : "Aún no ha compartido cómo se siente.";
 
   // El emoji es el dato que se guarda y comparte; en pantalla se muestra su nombre (sin emoji como icono).
   const moodName = status?.emoji ? (moodLabel(status.emoji) ?? status.emoji) : null;
   const mood = moodName && moodName !== status?.text ? moodName : null;
+  const expandedInEdit = showMoreMoods || EXTRA_MOODS.some((m) => m.emoji === emoji);
+  const shownEditMoods = expandedInEdit ? MOOD_OPTIONS : PRIMARY_MOODS;
+  const careGestures = getCareGesturesForMood(status?.emoji);
 
   // Fase 6: una sección de la Guía (h2 en Alegreya), sin tarjeta ni degradado. La frase de mamá se lee
   // en Alegreya itálica: es su voz.
   if (isEditing) {
     return (
-      <section aria-labelledby="guia-mom-title">
-        <h2 id="guia-mom-title" className="font-display text-subtitle text-ink">¿Cómo te sientes hoy?</h2>
+      <section aria-labelledby="guia-mom-title" className="scroll-mt-4">
+        <h2 id="guia-mom-title" tabIndex={-1} className="font-display text-subtitle text-ink outline-none">¿Cómo te sientes hoy?</h2>
         <p className="mt-0.5 text-meta text-ink-muted">
           {linked ? `Lo verá ${partnerLabel}.` : "Se guarda solo en este teléfono."}
         </p>
 
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Elige cómo te sientes">
-          {MOOD_OPTIONS.map(m => {
+          {shownEditMoods.map(m => {
             const on = emoji === m.emoji;
             return (
               <button
@@ -3184,18 +3240,34 @@ function MomStatusCard({
               </button>
             );
           })}
+          {!expandedInEdit && (
+            <button
+              type="button"
+              onClick={() => setShowMoreMoods(true)}
+              className={`inline-flex min-h-11 items-center rounded-full border border-line-control px-3.5 text-meta font-bold text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink ${FOCUS_RING}`}
+            >
+              Más…
+            </button>
+          )}
         </div>
 
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           aria-label="Mensaje sobre cómo te sientes"
-          placeholder={linked ? `Escribe un mensaje breve para ${partnerLabel}…` : "Escribe cómo te sientes…"}
+          placeholder={linked ? `Escribe un mensaje opcional para ${partnerLabel}…` : "Escribe una nota opcional…"}
           className={`${FIELD} mt-4 h-24 resize-none`}
         />
 
         <div className="mt-3 flex gap-2">
-          <button type="button" onClick={() => setIsEditing(false)} className={`flex-1 min-h-11 rounded-full ${OUTLINE_FILL} text-meta font-bold transition-colors ${FOCUS_RING}`}>
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditing(false);
+              setShowMoreMoods(false);
+            }}
+            className={`flex-1 min-h-11 rounded-full ${OUTLINE_FILL} text-meta font-bold transition-colors ${FOCUS_RING}`}
+          >
             Cancelar
           </button>
           <button
@@ -3212,10 +3284,10 @@ function MomStatusCard({
   }
 
   return (
-    <section aria-labelledby="guia-mom-title">
-      {/* Sin avatar ni píldora de ánimo (no se tocan): título, línea de datos y el ánimo como texto. */}
+    <section aria-labelledby="guia-mom-title" className="scroll-mt-4">
+      {/* Sin avatar ni píldora de ánimo decorativa: título, línea de datos y el ánimo como texto. */}
       <div className="min-w-0">
-        <h2 id="guia-mom-title" className="font-display text-subtitle text-ink">
+        <h2 id="guia-mom-title" tabIndex={-1} className="font-display text-subtitle text-ink outline-none">
           {isMama ? "¿Cómo te sientes hoy?" : `Estado de ${partner.partnerName || "mamá"}`}
         </h2>
         <p className="text-meta text-ink-subtle">{subtitle}</p>
@@ -3232,34 +3304,95 @@ function MomStatusCard({
       </p>
 
       {isMama ? (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <RowButton
-            onClick={() => {
-              setText(status?.text || "");
-              setEmoji(status?.emoji || "");
-              setIsEditing(true);
-            }}
-          >
-            <Edit3 size={16} strokeWidth={1.75} aria-hidden="true" />
-            Actualizar mi estado
-          </RowButton>
-          {/* Los abrazos también van de la mamá al copiloto (antes solo él podía mandarlos). */}
-          {linked && (
-            <RowButton onClick={sendHug} disabled={hugSent} className="disabled:cursor-default disabled:opacity-100!">
-              {hugSent
+        <>
+          {/* Si hoy aún no registró cómo está, check-in directo de un solo toque (≤4 opciones visibles). */}
+          {!updatedToday && !waitingRemote && (
+            <div className="mt-3.5" role="group" aria-label="Compartir en un toque cómo te sientes hoy">
+              {status && (
+                <p className="mb-2 text-micro font-medium text-ink-subtle">
+                  ¿Cómo va el día de hoy? Toca uno para actualizarlo al instante:
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {QUICK_TAP_MOODS.map((m) => (
+                  <button
+                    key={m.emoji}
+                    type="button"
+                    onClick={() => persistMood(m.emoji, "")}
+                    className={`inline-flex min-h-11 items-center rounded-full border border-line-control px-3.5 text-meta font-bold text-ink transition-colors hover:bg-surface-hover ${FOCUS_RING}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText("");
+                    setEmoji("");
+                    setShowMoreMoods(true);
+                    setIsEditing(true);
+                  }}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line-control px-3.5 text-meta font-bold text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink ${FOCUS_RING}`}
+                >
+                  <Edit3 size={15} strokeWidth={1.75} aria-hidden="true" />
+                  Otro o nota…
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {updatedToday && (
+              <RowButton
+                onClick={() => {
+                  setText(status?.text && status.text !== moodLabel(status.emoji) ? status.text : "");
+                  setEmoji(status?.emoji || "");
+                  setIsEditing(true);
+                }}
+              >
+                <Edit3 size={16} strokeWidth={1.75} aria-hidden="true" />
+                Cambiar o añadir nota
+              </RowButton>
+            )}
+            {linked && (
+              <RowButton onClick={sendHug} disabled={Boolean(sentFeedbackId)} className="disabled:cursor-default disabled:opacity-100!">
+                {sentFeedbackId === "hug"
+                  ? <Check size={16} strokeWidth={2} className="text-sage-ink" aria-hidden="true" />
+                  : <Heart size={16} strokeWidth={1.75} className="text-terracotta-ink" aria-hidden="true" />}
+                {sentFeedbackId === "hug" ? `Abrazo enviado a ${partner.partnerName || "tu pareja"}` : "Mandar un abrazo"}
+              </RowButton>
+            )}
+          </div>
+        </>
+      ) : linked ? (
+        <div className="mt-4">
+          <p className="mb-2 text-micro font-medium text-ink-subtle">
+            Responderle en un toque (le llega como tarjeta en su pantalla):
+          </p>
+          {/* Máximo 4 acciones visibles: 1 abrazo + 3 gestos concretos adaptados a cómo se siente mamá hoy */}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Enviar un abrazo o gesto de cuidado">
+            <RowButton onClick={sendHug} disabled={Boolean(sentFeedbackId)} className="disabled:cursor-default disabled:opacity-100!">
+              {sentFeedbackId === "hug"
                 ? <Check size={16} strokeWidth={2} className="text-sage-ink" aria-hidden="true" />
                 : <Heart size={16} strokeWidth={1.75} className="text-terracotta-ink" aria-hidden="true" />}
-              {hugSent ? `Abrazo enviado a ${partner.partnerName || "tu pareja"}` : "Mandar un abrazo"}
+              {sentFeedbackId === "hug" ? "Abrazo enviado" : "Mandar un abrazo"}
             </RowButton>
-          )}
+            {careGestures.map((g) => {
+              const sent = sentFeedbackId === g.id;
+              return (
+                <RowButton
+                  key={g.id}
+                  onClick={() => sendGesture(g)}
+                  disabled={Boolean(sentFeedbackId)}
+                  className="disabled:cursor-default disabled:opacity-100!"
+                >
+                  {sent && <Check size={16} strokeWidth={2} className="text-sage-ink" aria-hidden="true" />}
+                  {sent ? `Enviado: ${g.chipLabel}` : g.chipLabel}
+                </RowButton>
+              );
+            })}
+          </div>
         </div>
-      ) : linked ? (
-        <RowButton onClick={sendHug} disabled={hugSent} className="mt-4 disabled:cursor-default disabled:opacity-100!">
-          {hugSent
-            ? <Check size={16} strokeWidth={2} className="text-sage-ink" aria-hidden="true" />
-            : <Heart size={16} strokeWidth={1.75} className="text-terracotta-ink" aria-hidden="true" />}
-          {hugSent ? `Abrazo enviado a ${partner.partnerName || "tu pareja"}` : "Mandar un abrazo"}
-        </RowButton>
       ) : (
         <RowButton onClick={onRequestLink} className="mt-4">
           <Users size={16} strokeWidth={1.75} className="text-sage-ink" aria-hidden="true" />
@@ -3293,6 +3426,7 @@ function GuiaPapaView({
   onOpenTool,
   onGoToAgenda,
   onBookStudy,
+  onAskPandaIA,
 }: {
   showToast: ShowToast;
   profile: UserProfile;
@@ -3311,6 +3445,8 @@ function GuiaPapaView({
   onGoToAgenda: () => void;
   /** «Agendar» un estudio de «Lo que toca esta semana»: «Nueva cita» con el estudio ya escrito. */
   onBookStudy: (preset: { title: string; type: AgendaEventType }) => void;
+  /** Lleva una consulta contextual desde «La Hoja del Día» directo a PandaIA. */
+  onAskPandaIA?: (question: string) => void;
 }) {
   const reader: "mama" | "papa" = profile.role === "papa" ? "papa" : "mama";
   const otherRole: "mama" | "papa" = reader === "mama" ? "papa" : "mama";
@@ -3335,6 +3471,8 @@ function GuiaPapaView({
     () => readStored<Record<string, ChecklistStatusValue>>(LS_CHECKLIST, {})
   );
   const [localOwners, setLocalOwners] = React.useState<TaskOwnerMap>(() => readLocalTaskOwners());
+  const [wateredMap, setWateredMap] = React.useState<Record<string, string>>(() => readWateredLeaves());
+  const [completedTodayLocal, setCompletedTodayLocal] = React.useState(false);
 
   // Solo escucha; las únicas escrituras son los traspasos únicos tras el primer dato del servidor.
   useEffect(() => {
@@ -3408,6 +3546,7 @@ function GuiaPapaView({
    * Sin vínculo: localStorage.
    */
   const writeTask = (key: string, next: ChecklistStatusValue | null, label: string) => {
+    if (next === "completed") setCompletedTodayLocal(true);
     if (!pid) {
       setLocalChecklist(prev => {
         const copy = { ...prev };
@@ -3603,6 +3742,7 @@ function GuiaPapaView({
         // Mismo criterio que la Agenda y la preparación: "hoy", "mañana", "en 9 días" (format.ts).
         relative: formatDayCountdown(nextEvent.at, now),
         byName: pid && nextEvent.ev.createdBy && nextEvent.ev.createdBy !== partner.myUid ? nextEvent.ev.createdByName : undefined,
+        imminent: nextEvent.at.getTime() - now.getTime() <= 48 * 3_600_000,
       }
     : null;
 
@@ -3723,6 +3863,34 @@ function GuiaPapaView({
   // Semana que se mira (R2 · paso 2): la eligen las flechas del bloque de semana y la sigue la ficha.
   const explorer = useWeekExplorer(realWeek, 12);
 
+  // Rocío del día en la planta: cuando hoy leyeron «La Hoja del Día» o completaron una tarea/misión.
+  const todayISO = toISODate(now);
+  const wateredLeafId = wateredMap[todayISO];
+  const dewToday =
+    isWateredToday(wateredMap, now) ||
+    completedTodayLocal ||
+    Object.entries(taskMeta).some(([k, m]) => isTaskDone(taskStatus[k]) && !!m.at && toISODate(m.at) === todayISO);
+
+  const handleToggleWatered = (leafId: string) => {
+    setWateredMap(toggleWateredToday(leafId, now));
+  };
+
+  const handleDailyAction = (action: DailyAction, leafId: string) => {
+    if (!wateredMap[todayISO]) {
+      setWateredMap(toggleWateredToday(leafId, now));
+    }
+    if (action.kind === "ask-ai") {
+      onAskPandaIA?.(action.prompt);
+      return;
+    }
+    if (action.kind === "journal") {
+      requestJournalDraft(action.prompt, action.tag);
+      onOpenTool("diario");
+      return;
+    }
+    onOpenTool(action.tool);
+  };
+
   // Composición (fase 6 + R2). Móvil: una columna, 40px entre secciones y más aire sobre cada título que
   // debajo. Primero el corazón de la semana (planta, semana, hito y misión), luego «Hoy» (dos tareas y la
   // cita), el estado de mamá y, al final, la ficha del bebé como detalle. ≥1280px: dos columnas en rejilla
@@ -3763,6 +3931,7 @@ function GuiaPapaView({
           partnerName={partnerName}
           onOpenLink={openLink}
           missionsInToday
+          dew={dewToday}
         />
         <BotanicalRule className={rhythm.rule} />
       </div>
@@ -3801,6 +3970,33 @@ function GuiaPapaView({
           readings={todayReadings}
           onToggleRead={readings.toggle}
           onOpenReadings={() => onOpenTool("lecturas")}
+          dailyGarden={{
+            ga,
+            reader,
+            partnerName,
+            wateredLeafId,
+            onToggleWatered: handleToggleWatered,
+            onAction: handleDailyAction,
+          }}
+        />
+
+        <DailySparkSection
+          pid={pid || undefined}
+          dateKey={todayISO}
+          week={realWeek}
+          myUid={partner.myUid}
+          myName={profile.name}
+          myRole={reader}
+          partnerName={partner.partnerName}
+          partnerRole={partner.partnerRole}
+          offline={isOffline()}
+          onAnswered={() => setCompletedTodayLocal(true)}
+          onSaveToJournal={(draftText) => {
+            requestJournalDraft(draftText, "Recuerdo");
+            onOpenTool("diario");
+          }}
+          onRequestLink={onRequestLink}
+          onWriteError={(retry) => showToast("No pudimos guardar tu respuesta de hoy.", retry, "Reintentar")}
         />
 
         <MomStatusCard
@@ -3810,6 +4006,7 @@ function GuiaPapaView({
           partner={partner}
           showToast={showToast}
           onRequestLink={onRequestLink}
+          onInteractedToday={() => setCompletedTodayLocal(true)}
         />
       </div>
 

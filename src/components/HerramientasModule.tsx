@@ -55,6 +55,7 @@ import { PandaStoryCard, STORY_H, STORY_W, type StoryCardModel } from "@/compone
 import { coupleLine, countdownText, lowerFirst, measuresPhrase, sizePhrase, storyFacts, type StoryComposition, type StoryPerson } from "@/lib/story";
 import { addDays, PREGNANCY_DAYS, resolveGestationalAge, type DueDateSource, type GestationalAgeState } from "@/lib/pregnancy";
 import { TOOL_LABEL, weekTools, type ToolId } from "@/lib/tools";
+import { clearJournalDraft, useJournalDraft } from "@/lib/journalDraft";
 import {
   ARTICLES, BOOKS, READINGS_CHECKED, articleWeeks, articlesOfTrimester, booksOfTrimester, readingForLabel, weekReadings,
   type Article, type Book, type ReadingFor, type ReadingRole,
@@ -147,6 +148,15 @@ function writeStored(key: string, value: unknown) {
     else localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Sin almacenamiento local: el estado en memoria sigue.
+  }
+}
+function tryWriteStored(key: string, value: unknown): boolean {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1240,11 +1250,14 @@ type JournalEntry = {
   text: string;
   tag?: string | null;
   mood?: string | null;
+  photo?: string | null;
+  week?: number | null;
   createdAt?: unknown;
 };
 
 const LOCAL_JOURNAL_KEY = "pandajr_journal_local";
-const JOURNAL_TAGS = ["Mensaje al bebé", "Hito médico", "Antojo", "Pensamiento", "Recuerdo"];
+const MAX_JOURNAL_PHOTO_CHARS = 220_000;
+const JOURNAL_TAGS = ["Mensaje al bebé", "Recuerdo", "Hito médico", "Pensamiento"];
 const JOURNAL_MOODS: { emoji: string; label: string }[] = [
   { emoji: "🥰", label: "Con mucho amor" },
   { emoji: "😊", label: "Contenta o contento" },
@@ -1254,13 +1267,134 @@ const JOURNAL_MOODS: { emoji: string; label: string }[] = [
   { emoji: "🤔", label: "Pensativa o pensativo" },
 ];
 
+type JournalSeed = { label: string; prompt: string; tag: string };
+
+function getJournalSeeds(week: number | null, role: "mama" | "papa"): JournalSeed[] {
+  const isPapa = role === "papa";
+  let pool: JournalSeed[];
+  if (week === null) {
+    pool = [
+      { label: "Carta breve al bebé", prompt: "Hoy quería contarte que por acá te esperamos pensando en… ", tag: "Mensaje al bebé" },
+      { label: "Pequeño detalle de hoy", prompt: "Algo de este día que no quiero olvidar cuando nazcas: ", tag: "Recuerdo" },
+      { label: "Lo que conversamos", prompt: "Hoy hablamos de cómo nos imaginamos cuando llegues: ", tag: "Pensamiento" },
+      { label: "Nota de consulta", prompt: "De la última revisión queremos recordar: ", tag: "Hito médico" },
+    ];
+  } else if (week <= 13) {
+    pool = isPapa
+      ? [
+          { label: "Lo que solo sabemos hoy", prompt: `Semana ${week}: todavía casi nadie lo nota afuera, pero en casa ya cambió… `, tag: "Recuerdo" },
+          { label: "Nota para cuando crezcas", prompt: `Hola, peque: estamos en la semana ${week} y hoy pensé en ti cuando… `, tag: "Mensaje al bebé" },
+          { label: "De la consulta o eco", prompt: `Semana ${week}: lo que más tranquilidad nos dio escuchar fue… `, tag: "Hito médico" },
+          { label: "Cómo la vi hoy", prompt: "Hoy admiré mucho la calma o la fuerza con la que llevó… ", tag: "Pensamiento" },
+        ]
+      : [
+          { label: "Cómo se siente mi cuerpo", prompt: `Semana ${week}: hoy mi cuerpo me pidió bajar el ritmo y noté… `, tag: "Recuerdo" },
+          { label: "Nota para cuando crezcas", prompt: `Hola, peque: en esta semana ${week} me ilusiona imaginar… `, tag: "Mensaje al bebé" },
+          { label: "De la consulta o eco", prompt: `Semana ${week}: algo que quiero guardar de esta etapa médica es… `, tag: "Hito médico" },
+          { label: "Un antojo o sorpresa", prompt: "Lo más curioso que me ha pasado estos días es… ", tag: "Pensamiento" },
+        ];
+  } else if (week <= 27) {
+    pool = isPapa
+      ? [
+          { label: "Un gesto o movimiento", prompt: `Semana ${week}: hoy te hiciste notar cuando… `, tag: "Recuerdo" },
+          { label: "Carta al bebé", prompt: `En esta semana ${week} te pusimos música o te contamos que… `, tag: "Mensaje al bebé" },
+          { label: "Ecografía o pancita", prompt: `Guardamos este recuerdo de la semana ${week} porque… `, tag: "Hito médico" },
+          { label: "Preparando tu espacio", prompt: "Hoy dimos un pequeño paso preparando tu llegada: ", tag: "Pensamiento" },
+        ]
+      : [
+          { label: "Lo que sentí hoy", prompt: `Semana ${week}: hoy te sentí moverte o reaccionar justo cuando… `, tag: "Recuerdo" },
+          { label: "Carta al bebé", prompt: `Hola, amor: estamos a mitad del camino (semana ${week}) y hoy pensé… `, tag: "Mensaje al bebé" },
+          { label: "Ecografía o pancita", prompt: `De esta semana ${week} quiero recordar para siempre… `, tag: "Hito médico" },
+          { label: "Un momento entre los dos", prompt: "Algo bonito que compartimos hoy esperándote fue… ", tag: "Pensamiento" },
+        ];
+  } else if (week < 36) {
+    pool = isPapa
+      ? [
+          { label: "Tus horarios de hoy", prompt: `Semana ${week}: ya sabemos que tu hora favorita para moverte es… `, tag: "Recuerdo" },
+          { label: "Lo que te prometo", prompt: `Falta cada vez menos (semana ${week}) y hoy quería decirte que… `, tag: "Mensaje al bebé" },
+          { label: "Avance en casa", prompt: "Hoy dejamos listo un detalle para recibirte con calma: ", tag: "Pensamiento" },
+          { label: "Nota de control", prompt: `Semana ${week}: en el seguimiento de estos días apuntamos… `, tag: "Hito médico" },
+        ]
+      : [
+          { label: "Tus movimientos hoy", prompt: `Semana ${week}: hoy reconocí tu ritmo cuando… `, tag: "Recuerdo" },
+          { label: "Carta antes de conocerte", prompt: `En esta semana ${week}, mientras preparo todo, quiero que sepas que… `, tag: "Mensaje al bebé" },
+          { label: "Cómo nos cuidamos hoy", prompt: "Hoy hicimos una pausa en el día y nos regaló calma… ", tag: "Pensamiento" },
+          { label: "Nota de control", prompt: `Semana ${week}: de la revisión de esta etapa quiero guardar… `, tag: "Hito médico" },
+        ];
+  } else {
+    pool = [
+      { label: "En la recta final", prompt: `Semana ${week}: cualquier día nos conocemos, y hoy la casa se siente… `, tag: "Recuerdo" },
+      { label: "Carta de bienvenida", prompt: `Todo está casi listo para ti en la semana ${week}. Cuando llegues… `, tag: "Mensaje al bebé" },
+      { label: "Últimos preparativos", prompt: "Hoy revisamos juntos antes del gran día: ", tag: "Pensamiento" },
+      { label: "Señal o control médico", prompt: `Semana ${week}: lo que nos indicó el equipo médico para estos días fue… `, tag: "Hito médico" },
+    ];
+  }
+  const now = new Date();
+  const daySeed = Math.floor((now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()) % pool.length);
+  return [0, 1, 2].map((offset) => pool[(daySeed + offset) % pool.length]);
+}
+
+function sanitizeLocalJournalPhoto(v: unknown): string | null {
+  return typeof v === "string" && v.startsWith("data:image/jpeg;base64,") && v.length <= MAX_JOURNAL_PHOTO_CHARS
+    ? v
+    : null;
+}
+
+function sanitizeLocalJournalWeek(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 42 ? v : null;
+}
+
+/**
+ * Comprime una foto o ecografía respetando su proporción original (4:3, vertical o cuadrada)
+ * para que quepa con holgura en Firestore (<140 KB) y en localStorage sin recortar detalles.
+ */
+async function compressJournalPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("journal-photo-load"));
+      img.src = url;
+    });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) throw new Error("journal-photo-empty");
+
+    const encodeAt = (maxEdge: number, quality: number): string => {
+      const scale = Math.min(1, maxEdge / Math.max(w, h));
+      const outW = Math.max(1, Math.round(w * scale));
+      const outH = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("journal-photo-canvas");
+      ctx.fillStyle = "#faf9f5";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, 0, 0, outW, outH);
+      return canvas.toDataURL("image/jpeg", quality);
+    };
+
+    let dataUrl = encodeAt(640, 0.78);
+    if (dataUrl.length > 140_000) dataUrl = encodeAt(520, 0.72);
+    if (dataUrl.length > MAX_JOURNAL_PHOTO_CHARS) dataUrl = encodeAt(420, 0.65);
+    if (dataUrl.length > MAX_JOURNAL_PHOTO_CHARS) throw new Error("journal-photo-too-large");
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function sanitizeJournal(raw: unknown[]): JournalEntry[] {
   const out: JournalEntry[] = [];
   for (const r of raw) {
     if (!isRecord(r)) continue;
     const text = typeof r.text === "string" ? repairMojibake(r.text) : "";
+    const photo = sanitizeLocalJournalPhoto(r.photo);
+    const week = sanitizeLocalJournalWeek(r.week);
     const id = typeof r.id === "string" || typeof r.id === "number" ? String(r.id) : "";
-    if (!text || !id) continue;
+    if ((!text && !photo) || !id) continue;
     out.push({
       id,
       authorRole: typeof r.authorRole === "string" ? r.authorRole : undefined,
@@ -1269,6 +1403,8 @@ function sanitizeJournal(raw: unknown[]): JournalEntry[] {
       text,
       tag: cleanStr(r.tag, 40) || null,
       mood: typeof r.mood === "string" ? r.mood : null,
+      photo,
+      week,
       createdAt: r.createdAt,
     });
   }
@@ -1297,6 +1433,8 @@ function mergeLocalJournalOnce(pid: string) {
       text: e.text,
       tag: e.tag,
       mood: e.mood,
+      photo: e.photo ?? null,
+      week: e.week ?? null,
       createdAt: typeof e.createdAt === "number" ? e.createdAt : undefined,
     }))
   ).then(
@@ -1318,8 +1456,38 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
   const [newEntry, setNewEntry] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedMood, setSelectedMood] = useState<string | null>(null);
+  const [moodOpen, setMoodOpen] = useState(false);
+  const [moreMoods, setMoreMoods] = useState(false);
+  const [pendingPhoto, setPendingPhoto] = useState<string | null>(null);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const deleteRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const incomingDraft = useJournalDraft();
+  const [handledDraftNonce, setHandledDraftNonce] = useState<number | null>(null);
   const { retryState, fail, clearRetry } = useRetry();
   const baseId = React.useId();
+
+  const confirmedWeek =
+    !profile.weekUnknown && typeof profile.week === "number" && Number.isFinite(profile.week) && profile.week >= 1 && profile.week <= 42
+      ? Math.round(profile.week)
+      : null;
+  const seeds = useMemo(() => getJournalSeeds(confirmedWeek, profile.role), [confirmedWeek, profile.role]);
+
+  if (incomingDraft && incomingDraft.nonce !== handledDraftNonce) {
+    setHandledDraftNonce(incomingDraft.nonce);
+    if (!newEntry.trim()) setNewEntry(incomingDraft.prompt);
+    if (incomingDraft.tag && JOURNAL_TAGS.includes(incomingDraft.tag)) {
+      setSelectedTag(incomingDraft.tag);
+    }
+  }
+
+  useEffect(() => {
+    if (!incomingDraft) return;
+    clearJournalDraft(incomingDraft.nonce);
+    textareaRef.current?.focus();
+  }, [incomingDraft]);
 
   useEffect(() => {
     if (!pid) return;
@@ -1344,44 +1512,108 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
   const entries = linked ? current?.entries ?? [] : localEntries;
   const loading = linked && !current && errorPid !== pid;
 
-  const commitLocal = (next: JournalEntry[]) => {
+  const commitLocal = (next: JournalEntry[]): boolean => {
+    const saved = tryWriteStored(LOCAL_JOURNAL_KEY, next);
     localRef.current = next;
     setLocalEntries(next);
-    writeStored(LOCAL_JOURNAL_KEY, next);
+    return saved;
   };
 
-  const post = (text: string, tag: string | null, mood: string | null) => {
+  const handlePickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPhotoError(null);
+    setIsCompressingPhoto(true);
+    try {
+      const compressed = await compressJournalPhoto(file);
+      setPendingPhoto(compressed);
+    } catch {
+      setPhotoError("No pudimos procesar esa imagen. Prueba con otra foto.");
+    } finally {
+      setIsCompressingPhoto(false);
+    }
+  };
+
+  const applySeed = (seed: JournalSeed) => {
+    setNewEntry((curr) => (curr.trim() ? curr : seed.prompt));
+    setSelectedTag(seed.tag);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+  };
+
+  const post = (text: string, tag: string | null, mood: string | null, photo: string | null) => {
+    const entryId = newId();
     if (!linked || !pid) {
-      commitLocal([
-        { id: newId(), authorRole: profile.role, authorName: profile.name, authorUid: null, text, tag, mood, createdAt: nowMs() },
-        ...localRef.current,
-      ]);
+      const candidate: JournalEntry = {
+        id: entryId,
+        authorRole: profile.role,
+        authorName: profile.name,
+        authorUid: null,
+        text,
+        tag,
+        mood,
+        photo,
+        week: confirmedWeek,
+        createdAt: nowMs(),
+      };
+      const prev = localRef.current;
+      const saved = tryWriteStored(LOCAL_JOURNAL_KEY, [candidate, ...prev]);
+      if (photo && !saved) {
+        setNewEntry((draft) => draft || text);
+        setPendingPhoto((curr) => curr ?? photo);
+        setPhotoError("La memoria del navegador está llena para guardar otra foto sin vincular.");
+        return;
+      }
+      localRef.current = [candidate, ...prev];
+      setLocalEntries(localRef.current);
       return;
     }
     const entryPid = pid;
     // Firestore muestra la entrada al instante (caché local) y la envía al reconectar.
     function send() {
-      addJournalEntry(entryPid, profile.role, profile.name, text, tag || undefined, mood || undefined).catch(() => {
-        setNewEntry((draft) => draft || text);
-        fail("No se guardó tu recuerdo. Lo dejamos en el cuadro de texto.", () => {
-          setNewEntry((draft) => (draft === text ? "" : draft));
-          send();
+      addJournalEntry(entryPid, profile.role, profile.name, text, tag || undefined, mood || undefined, {
+        id: entryId,
+        photo,
+        week: confirmedWeek,
+      })
+        .then(() => {
+          notifyPartner(me, "journal", photo ? "compartió una foto en el Diario" : "escribió un recuerdo en el Diario");
+        })
+        .catch(() => {
+          setNewEntry((draft) => draft || text);
+          if (photo) setPendingPhoto((curr) => curr ?? photo);
+          fail("No se guardó tu recuerdo. Lo dejamos arriba para reintentar.", () => {
+            setNewEntry((draft) => (draft === text ? "" : draft));
+            if (photo) setPendingPhoto((curr) => (curr === photo ? null : curr));
+            send();
+          });
         });
-      });
     }
     send();
-    notifyPartner(me, "journal", "escribió un recuerdo en el Diario");
   };
+
+  const canSave = Boolean(newEntry.trim() || pendingPhoto) && !isCompressingPhoto;
 
   const handlePost = (e: React.FormEvent) => {
     e.preventDefault();
     const text = newEntry.trim();
-    if (!text) return;
+    if (!text && !pendingPhoto) return;
+    if (isCompressingPhoto) return;
     clearRetry();
-    post(text, selectedTag, selectedMood);
+    setPhotoError(null);
+    post(text, selectedTag, selectedMood, pendingPhoto);
     setNewEntry("");
     setSelectedTag(null);
     setSelectedMood(null);
+    setMoodOpen(false);
+    setMoreMoods(false);
+    setPendingPhoto(null);
   };
 
   /** Solo quien escribió puede borrar: por uid; las entradas antiguas sin uid, por nombre y rol. */
@@ -1391,7 +1623,27 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
     return !!entry.authorName && entry.authorName === profile.name && entry.authorRole === profile.role;
   };
 
+  const moveFocusAfterDelete = (deletedId: string) => {
+    const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+    const deletedBtn = deleteRefs.current.get(deletedId);
+    if (!activeEl || !deletedBtn || activeEl !== deletedBtn) return;
+    const deletableIds = entries.filter(canDelete).map((x) => x.id);
+    const pos = deletableIds.indexOf(deletedId);
+    const nextId = (pos >= 0 ? deletableIds[pos + 1] ?? deletableIds[pos - 1] : undefined) ?? null;
+    requestAnimationFrame(() => {
+      if (nextId) {
+        const nextBtn = deleteRefs.current.get(nextId);
+        if (nextBtn) {
+          nextBtn.focus();
+          return;
+        }
+      }
+      textareaRef.current?.focus();
+    });
+  };
+
   const handleDelete = (entry: JournalEntry) => {
+    moveFocusAfterDelete(entry.id);
     if (!linked || !pid) {
       const index = localRef.current.findIndex((x) => x.id === entry.id);
       commitLocal(localRef.current.filter((x) => x.id !== entry.id));
@@ -1403,16 +1655,40 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
       });
       return;
     }
-    if (!confirm("¿Eliminar este recuerdo? Se borrará también para tu pareja y no se puede deshacer.")) return;
-    deleteJournalEntry(pid, entry.id).catch(() => fail("No se pudo eliminar el recuerdo. Revisa tu conexión.", () => handleDelete(entry)));
+    const entryPid = pid;
+    const createdMs = journalDate(entry.createdAt)?.getTime() ?? null;
+    const restore = () => {
+      addJournalEntry(
+        entryPid,
+        entry.authorRole || profile.role,
+        entry.authorName || profile.name,
+        entry.text,
+        entry.tag || undefined,
+        entry.mood || undefined,
+        {
+          id: entry.id,
+          photo: entry.photo ?? null,
+          week: entry.week ?? null,
+          createdAtMs: createdMs,
+          authorUid: entry.authorUid ?? me.myUid ?? null,
+        }
+      ).catch(() => fail("No se pudo restaurar el recuerdo. Revisa tu conexión.", restore));
+    };
+    deleteJournalEntry(entryPid, entry.id).catch(() =>
+      fail("No se pudo eliminar el recuerdo. Revisa tu conexión.", () => handleDelete(entry))
+    );
+    showToast?.("Recuerdo eliminado", restore);
   };
+
+  const selectedMoodLabel = selectedMood ? JOURNAL_MOODS.find((m) => m.emoji === selectedMood)?.label : undefined;
+  const visibleMoods = moreMoods ? JOURNAL_MOODS : JOURNAL_MOODS.slice(0, 3);
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-6 pb-20">
       <div className="space-y-1">
         <h3 className={screenTitle}>Diario del bebé</h3>
         <p className="text-meta text-ink-muted">
-          {linked ? "Recuerdos que escriben entre los dos." : "Tus recuerdos de este viaje."}
+          {linked ? "Recuerdos y fotos que guardan entre los dos." : "Tus recuerdos y fotos de este viaje."}
         </p>
         <SyncBadge />
       </div>
@@ -1423,13 +1699,57 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
       <form onSubmit={handlePost} className="rounded-2xl border border-line-strong bg-surface p-4">
         <label htmlFor={`${baseId}-texto`} className="sr-only">Nuevo recuerdo</label>
         <textarea
+          ref={textareaRef}
           id={`${baseId}-texto`}
           value={newEntry}
           onChange={(e) => setNewEntry(e.target.value)}
           maxLength={2000}
-          placeholder="Escribe un recuerdo, un hito o un mensaje para el bebé…"
+          placeholder="Escribe un recuerdo, sube la ecografía o déjale una nota al bebé…"
           className={`h-24 w-full resize-none rounded-2xl bg-surface-raised p-3 text-body text-ink ${fieldBorder} ${fieldFocus}`}
         />
+
+        {!newEntry.trim() && !pendingPhoto && (
+          <div className="mt-3">
+            <p className="mb-1.5 text-micro font-medium text-ink-subtle">Ideas para empezar hoy</p>
+            <div className="flex flex-wrap gap-1.5">
+              {seeds.map((seed) => (
+                <button
+                  key={seed.label}
+                  type="button"
+                  onClick={() => applySeed(seed)}
+                  className={`inline-flex min-h-11 items-center rounded-full border border-line-control px-3 text-micro font-bold text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink ${sosFocusRing}`}
+                >
+                  {seed.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {pendingPhoto && (
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element -- miniatura local en data: URL antes de guardar */}
+            <img
+              src={pendingPhoto}
+              alt="Vista previa de la foto para el Diario"
+              className="max-h-44 w-auto max-w-full rounded-xl border border-line object-contain"
+            />
+            <button
+              type="button"
+              onClick={() => setPendingPhoto(null)}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line-control px-3.5 text-meta font-bold text-ink-muted transition-colors hover:bg-terracotta-wash hover:text-terracotta-ink ${sosFocusRing}`}
+            >
+              <X size={15} aria-hidden="true" />
+              Quitar foto
+            </button>
+          </div>
+        )}
+
+        {photoError && (
+          <p role="alert" className="mt-2 text-meta font-bold text-terracotta-ink">
+            {photoError}
+          </p>
+        )}
 
         <fieldset className="mt-4">
           <legend className="mb-2 text-meta font-bold text-ink-muted">Etiqueta</legend>
@@ -1448,26 +1768,89 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
           </div>
         </fieldset>
 
-        {/* El ánimo se guarda como antes (su emoji es el identificador); en pantalla va con palabras. */}
-        <fieldset className="mt-4">
-          <legend className="mb-2 text-meta font-bold text-ink-muted">Cómo te sientes</legend>
-          <div className="flex flex-wrap gap-2">
-            {JOURNAL_MOODS.map((mood) => (
-              <button
-                key={mood.emoji}
-                type="button"
-                aria-pressed={mood.emoji === selectedMood}
-                onClick={() => setSelectedMood(mood.emoji === selectedMood ? null : mood.emoji)}
-                className={chip(mood.emoji === selectedMood)}
-              >
-                {mood.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        {/* Adjuntos opcionales: foto o ecografía + cómo te sientes plegado hasta que se pida */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            id={`${baseId}-foto`}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void handlePickPhoto(e)}
+            className="sr-only"
+          />
+          <button
+            type="button"
+            disabled={isCompressingPhoto}
+            onClick={() => fileInputRef.current?.click()}
+            className={chip(Boolean(pendingPhoto))}
+          >
+            {isCompressingPhoto ? (
+              <>
+                <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                Preparando foto…
+              </>
+            ) : (
+              <>
+                <ImagePlus size={16} aria-hidden="true" />
+                {pendingPhoto ? "Cambiar foto" : "Foto o ecografía"}
+              </>
+            )}
+          </button>
 
-        <div className="mt-4 flex justify-end border-t border-line pt-3">
-          <button type="submit" disabled={!newEntry.trim()} className={btnPrimary}>
+          <button
+            type="button"
+            aria-expanded={moodOpen}
+            aria-controls={`${baseId}-animos`}
+            onClick={() => setMoodOpen((o) => !o)}
+            className={chip(Boolean(selectedMood))}
+          >
+            <span>{selectedMoodLabel ? `Ánimo: ${selectedMoodLabel}` : "Cómo me siento"}</span>
+            {moodOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+          </button>
+        </div>
+
+        {/* El ánimo se guarda como antes (su emoji es el identificador); en pantalla va con palabras. */}
+        {moodOpen && (
+          <fieldset id={`${baseId}-animos`} className="mt-3 border-t border-line pt-3">
+            <legend className="sr-only">Cómo te sientes</legend>
+            <div className="flex flex-wrap gap-2">
+              {visibleMoods.map((mood) => (
+                <button
+                  key={mood.emoji}
+                  type="button"
+                  aria-pressed={mood.emoji === selectedMood}
+                  onClick={() => {
+                    const next = mood.emoji === selectedMood ? null : mood.emoji;
+                    setSelectedMood(next);
+                    if (next) setMoodOpen(false);
+                  }}
+                  className={chip(mood.emoji === selectedMood)}
+                >
+                  {mood.label}
+                </button>
+              ))}
+              {!moreMoods && (
+                <button
+                  type="button"
+                  onClick={() => setMoreMoods(true)}
+                  className={chip(false)}
+                >
+                  Más…
+                </button>
+              )}
+            </div>
+          </fieldset>
+        )}
+
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
+          {confirmedWeek !== null ? (
+            <span className="text-micro font-medium tabular-nums text-ink-subtle">
+              Se guardará en la semana {confirmedWeek}
+            </span>
+          ) : (
+            <span />
+          )}
+          <button type="submit" disabled={!canSave} className={btnPrimary}>
             <Send size={16} aria-hidden="true" /> Guardar
           </button>
         </div>
@@ -1477,9 +1860,9 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
         <LoadErrorNotice what="el diario compartido" onRetry={() => setAttempt((a) => a + 1)} />
       )}
 
-      {/* Línea de tiempo: un filete vertical une los avatares; cada recuerdo es texto, sin tarjeta. */}
+      {/* Línea de tiempo: un filete vertical une los monogramas; cada recuerdo respira sobre el papel, sin tarjeta. */}
       <div className="relative mt-2">
-        {entries.length > 0 && <div className="absolute bottom-2 left-[19.5px] top-5 w-px bg-line" aria-hidden="true" />}
+        {entries.length > 0 && <div className="absolute bottom-2 left-[11.5px] top-4 w-px bg-line" aria-hidden="true" />}
 
         {linked && !current && errorPid === pid ? null : loading ? (
           <p className="py-10 text-center text-meta text-ink-muted" role="status">
@@ -1487,28 +1870,27 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
           </p>
         ) : entries.length === 0 ? (
           <div className="py-10 text-center">
-            <FileText size={28} strokeWidth={1.75} className="mx-auto text-sage-ink" aria-hidden="true" />
-            <h4 className="mt-3 font-display text-subtitle text-ink">El diario está vacío</h4>
-            <p className="mx-auto mt-1 max-w-xs text-meta text-ink-muted">Escribe arriba el primero: un antojo, una ecografía o un mensaje para el bebé.</p>
+            <h4 className="font-display text-subtitle text-ink">El diario aún está en blanco</h4>
+            <p className="mx-auto mt-1 max-w-xs text-meta text-ink-muted">
+              Elige una idea arriba, sube una foto de la ecografía o escríbele la primera nota al bebé.
+            </p>
           </div>
         ) : (
           <ol className="relative flex flex-col gap-7">
             {entries.map((entry) => {
               const date = journalDate(entry.createdAt);
-              const isMama = entry.authorRole === "mama";
-              const author = entry.authorName || (isMama ? "Mamá" : "Papá");
-              const initial = Array.from(author.trim())[0]?.toLocaleUpperCase("es") ?? "?";
+              const entryRole: Role | undefined =
+                entry.authorRole === "mama" || entry.authorRole === "papa" ? entry.authorRole : undefined;
+              const author = entry.authorName || (entryRole === "mama" ? "Mamá" : entryRole === "papa" ? "Papá" : "Recuerdo");
               const moodLabel = entry.mood ? JOURNAL_MOODS.find((m) => m.emoji === entry.mood)?.label : undefined;
+              const dateLabel = date
+                ? date.toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+                : "";
               return (
-                <li key={entry.id} className="flex gap-4">
-                  <div
-                    aria-hidden="true"
-                    className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full font-display text-body font-bold ring-4 ring-ground ${
-                      isMama ? "bg-terracotta-wash text-terracotta-ink" : "bg-sage-wash text-sage-ink"
-                    }`}
-                  >
-                    {initial}
-                  </div>
+                <li key={entry.id} className="flex gap-3.5">
+                  <span className="relative z-10 mt-0.5 inline-flex h-6 w-6 shrink-0 ring-4 ring-ground">
+                    <AuthorChip name={author} role={entryRole} size="sm" decorative />
+                  </span>
 
                   <article className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
@@ -1518,16 +1900,18 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
                           {moodLabel && <span className="text-meta font-medium text-ink-muted">· {moodLabel}</span>}
                         </p>
                         <p className="text-micro font-medium tabular-nums text-ink-subtle">
-                          {date
-                            ? date.toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-                            : "Guardando…"}
+                          {dateLabel || "Guardando…"}
                         </p>
                       </div>
                       {canDelete(entry) && (
                         <button
+                          ref={(el) => {
+                            if (el) deleteRefs.current.set(entry.id, el);
+                            else deleteRefs.current.delete(entry.id);
+                          }}
                           type="button"
                           onClick={() => handleDelete(entry)}
-                          aria-label="Eliminar este recuerdo"
+                          aria-label={`Eliminar recuerdo de ${author}${dateLabel ? ` (${dateLabel})` : ""}`}
                           className={`-me-2 -mt-1.5 ${iconButtonDanger}`}
                         >
                           <Trash2 size={16} aria-hidden="true" />
@@ -1535,13 +1919,36 @@ export function DiarioView({ profile, showToast }: { profile: UserProfile; onClo
                       )}
                     </div>
 
-                    {entry.tag && (
-                      <span className="mt-2 inline-block rounded-md bg-surface-sunken px-2 py-0.5 text-micro font-bold text-ink-muted">
-                        {entry.tag}
-                      </span>
+                    {(entry.week || entry.tag) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {typeof entry.week === "number" && (
+                          <span className="inline-block rounded-md bg-sage-wash px-2 py-0.5 text-micro font-bold tabular-nums text-sage-ink">
+                            Semana {entry.week}
+                          </span>
+                        )}
+                        {entry.tag && (
+                          <span className="inline-block rounded-md bg-surface-sunken px-2 py-0.5 text-micro font-bold text-ink-muted">
+                            {entry.tag}
+                          </span>
+                        )}
+                      </div>
                     )}
 
-                    <p className="mt-1.5 whitespace-pre-wrap break-words text-body text-ink">{entry.text}</p>
+                    {entry.photo && (
+                      <figure className="mt-2.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- foto guardada en data: URL del Diario */}
+                        <img
+                          src={entry.photo}
+                          alt={`Foto compartida por ${author}${entry.week ? ` en la semana ${entry.week}` : ""}`}
+                          loading="lazy"
+                          className="max-h-80 w-auto max-w-full rounded-2xl border border-line bg-surface-sunken object-contain"
+                        />
+                      </figure>
+                    )}
+
+                    {entry.text && (
+                      <p className="mt-1.5 whitespace-pre-wrap break-words text-body text-ink">{entry.text}</p>
+                    )}
                   </article>
                 </li>
               );
@@ -2045,11 +2452,22 @@ function useToolStatuses(profile: UserProfile | undefined, active: boolean): Par
       partner: pid && partnerUid ? shared.filter((x) => !!x.votes[partnerUid]).length : 0,
       matches: pid ? shared.filter((x) => isMatch(x, me.members)).length : 0,
     };
+    const unvoted = Math.max(0, n.total - n.mine);
     if (n.total === 0) out.nombres = "Sin nombres todavía: agreguen sus favoritos";
     else if (linkedPartner) {
       const m = `${n.matches} ${n.matches === 1 ? "coincidencia" : "coincidencias"}`;
-      out.nombres = n.partner > 0 ? `${m} · ${partnerName} votó ${n.partner}` : `${m} · ${partnerName} aún no vota`;
-    } else out.nombres = `${n.total} ${n.total === 1 ? "nombre" : "nombres"} · votaste ${n.mine}`;
+      out.nombres =
+        unvoted > 0
+          ? `${m} · te ${unvoted === 1 ? "queda 1" : `quedan ${unvoted}`} por votar`
+          : n.partner > 0
+            ? `${m} · ${partnerName} votó ${n.partner}`
+            : `${m} · ${partnerName} aún no vota`;
+    } else {
+      out.nombres =
+        unvoted > 0
+          ? `${n.total} ${n.total === 1 ? "nombre" : "nombres"} · te ${unvoted === 1 ? "queda 1" : `quedan ${unvoted}`} por votar`
+          : `${n.total} ${n.total === 1 ? "nombre" : "nombres"} · ya votaste todos`;
+    }
   }
   if (data.budget) {
     const b = data.budget;
@@ -4065,6 +4483,11 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState<string[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [roundState, setRoundState] = useState<{ active: boolean; done: number; matched: string[] }>({
+    active: false,
+    done: 0,
+    matched: [],
+  });
 
   const current = linked && remote?.pid === pid ? remote : null;
   const overlayVotes = overlay.pid === pid ? overlay.votes : EMPTY_VOTES;
@@ -4146,10 +4569,21 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
   };
 
   const vote = (target: NameCard, v: NameVote) => {
+    const becameMatch =
+      v === "like" &&
+      canMatch &&
+      !!myUid &&
+      !isMatch(target, members) &&
+      isMatch({ votes: { ...target.votes, [myUid]: "like" } }, members);
     setLastVote({ id: target.id, name: target.name, prev: target.myVote });
     setVote(target, v);
+    setRoundState((r) =>
+      r.active && r.done < 3
+        ? { active: true, done: r.done + 1, matched: becameMatch ? [...r.matched, target.name] : r.matched }
+        : r
+    );
     // Aviso solo cuando MI «me gusta» convierte el nombre en coincidencia (no lo era antes).
-    if (v === "like" && canMatch && myUid && !isMatch(target, members) && isMatch({ votes: { ...target.votes, [myUid]: "like" } }, members)) {
+    if (becameMatch) {
       notifyPartner(me, "match", `también eligió «${target.name}»: ¡coinciden!`);
       // La lista de coincidencias suele quedar fuera de la vista bajo la tarjeta: el momento se dice aquí.
       showToast(`¡Coinciden! A ti y a ${partnerName ?? "tu pareja"} les gusta «${target.name}».`);
@@ -4157,14 +4591,22 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
   };
 
   const unlike = (target: NameCard) => {
-    setLastVote({ id: target.id, name: target.name, prev: target.myVote });
+    const prev = target.myVote ?? "like";
+    setLastVote({ id: target.id, name: target.name, prev });
     setVote(target, null);
+    showToast(`Quitaste «${target.name}» de tus favoritos`, () => setVote(target, prev));
   };
 
   const undoLastVote = () => {
     if (!lastVote) return;
+    const undoneName = lastVote.name;
     setVote(lastVote, lastVote.prev ?? null);
     setLastVote(null);
+    setRoundState((r) =>
+      r.active && r.done > 0
+        ? { active: true, done: r.done - 1, matched: r.matched.filter((m) => m !== undoneName) }
+        : r
+    );
   };
 
   /** Solo quita MIS "no": los votos de la pareja no se tocan. */
@@ -4189,11 +4631,13 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
     function send() {
       setAdding((a) => [...a, name]);
       addBabyName(namePid, data)
+        .then(() => {
+          notifyPartner(me, "name", `agregó «${name}» a Nombres`);
+        })
         .catch(() => fail(`No se pudo agregar ${name}.`, send))
         .finally(() => setAdding((a) => a.filter((x) => x !== name)));
     }
     send();
-    notifyPartner(me, "name", `agregó «${name}» a Nombres`);
   };
 
   const addName = (e: React.FormEvent) => {
@@ -4209,15 +4653,15 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
     submitName(name);
   };
 
-  const requestMoreNames = async () => {
-    if (isLoadingMore) return;
+  const requestMoreNames = async (requestedCount = 6): Promise<number> => {
+    if (isLoadingMore) return 0;
     setIsLoadingMore(true);
     clearRetry();
     try {
       const res = await fetch("/api/names", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gender: API_GENDER[filter], existingNames: cards.map((c) => c.name), count: 6 }),
+        body: JSON.stringify({ gender: API_GENDER[filter], existingNames: cards.map((c) => c.name), count: requestedCount }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: unknown = await res.json();
@@ -4235,7 +4679,7 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
       }
       if (fresh.length === 0) {
         showToast("No encontramos nombres nuevos para este filtro. Prueba con otro.");
-        return;
+        return 0;
       }
       if (!linked || !pid) {
         const now = nowMs();
@@ -4248,7 +4692,7 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
         if (failed === fresh.length) throw new Error("add failed");
         if (failed > 0) {
           showToast(`No se pudieron agregar ${failed} de los nombres sugeridos. Vuelve a pedir ideas en un momento.`);
-          return;
+          return fresh.length - failed;
         }
       }
       const n = fresh.length;
@@ -4257,10 +4701,19 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
           ? `PandaIA sugirió ${n} ${n === 1 ? "nombre nuevo" : "nombres nuevos"}`
           : `Agregamos ${n} ${n === 1 ? "idea" : "ideas"} de nuestra lista`
       );
+      return n;
     } catch {
       showToast("No pudimos traer más nombres. Revisa tu conexión e inténtalo de nuevo.");
+      return 0;
     } finally {
       setIsLoadingMore(false);
+    }
+  };
+
+  const startQuickRoundWithIdeas = async () => {
+    const added = await requestMoreNames(3);
+    if (added > 0) {
+      setRoundState({ active: true, done: 0, matched: [] });
     }
   };
 
@@ -4376,56 +4829,136 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
         <p role="status" className="py-10 text-center text-meta text-ink-muted">
           Cargando los nombres compartidos…
         </p>
-      ) : card ? (
-        // La única caja de la pantalla: el nombre se toca y se desliza como una unidad.
-        <article
-          ref={cardRef}
-          aria-labelledby={`${baseId}-nombre`}
-          onTouchStart={(e) => setTouchStart(e.targetTouches[0].clientX)}
-          onTouchMove={(e) => {
-            if (touchStart !== null) setSwipeOffset(e.targetTouches[0].clientX - touchStart);
-          }}
-          onTouchEnd={onTouchEnd}
-          // Sigue al dedo; la vuelta al centro y la salida del voto son Web Animations (throwCard, onTouchEnd).
-          style={{ transform: touchStart !== null ? `translateX(${swipeOffset}px) rotate(${swipeOffset * 0.05}deg)` : undefined }}
-          className="w-full touch-pan-y select-none rounded-3xl border border-line-strong bg-surface px-6 pb-6 pt-9 text-center shadow-tool"
-        >
-          <h4 id={`${baseId}-nombre`} className="break-words font-display text-[2.5rem] font-bold leading-[1.1] text-ink">
-            {card.name}
+      ) : roundState.active && (roundState.done >= 3 || (roundState.done > 0 && !card)) ? (
+        <div className="flex w-full flex-col items-center border-y border-line py-8 text-center" role="status">
+          <CheckCircle2 size={28} strokeWidth={1.75} className="text-sage-ink" aria-hidden="true" />
+          <h4 className="mt-3 font-display text-subtitle text-ink tabular-nums">
+            Ronda de {roundState.done} completada
           </h4>
-          {(card.origin || card.gender) && (
-            <p className="mt-2 text-meta font-bold text-sage-ink">
-              {[card.origin, card.gender ? GENDER_LABEL[card.gender] : ""].filter(Boolean).join(" · ")}
-            </p>
-          )}
-          {card.meaning && (
-            <p className="mx-auto mt-3 max-w-xs font-display text-body text-ink-muted">“{card.meaning}”</p>
-          )}
-          <p className="mt-3 text-micro font-medium text-ink-subtle">{sourceLabel(card)}</p>
-
-          <div className="mt-7 flex justify-center gap-6">
+          <p className="mt-1 max-w-xs text-meta text-ink-muted">
+            {roundState.matched.length > 0
+              ? `¡Coincidieron en ${roundState.matched.join(", ")}! Buen momento para celebrarlo o jugar otra tanda corta.`
+              : pending.length > 0
+                ? `Tres votos pensados con calma valen más que treinta con prisa. Quedan ${pending.length} para cuando quieras.`
+                : "Completaste los últimos nombres pendientes de esta lista."}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            {pending.length >= 3 ? (
+              <button
+                type="button"
+                onClick={() => setRoundState({ active: true, done: 0, matched: [] })}
+                className={btnSage}
+              >
+                Otra ronda de 3
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isLoadingMore}
+                onClick={() => void startQuickRoundWithIdeas()}
+                className={btnSage}
+              >
+                {isLoadingMore ? (
+                  <>
+                    <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    Trayendo 3 ideas…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={16} aria-hidden="true" />
+                    Traer 3 ideas nuevas
+                  </>
+                )}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => throwCard(card, "nope")}
-              aria-label={`No me gusta ${card.name}`}
-              className={`grid h-16 w-16 place-items-center rounded-full border border-line-control bg-surface-raised text-ink-muted transition-[background-color,transform] hover:bg-surface-hover hover:text-ink active:scale-90 motion-reduce:active:scale-100 ${sosFocusRing}`}
+              onClick={() => setRoundState({ active: false, done: 0, matched: [] })}
+              className={btnOutline}
             >
-              <X size={28} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => throwCard(card, "like")}
-              aria-label={`Me gusta ${card.name}`}
-              className={`grid h-16 w-16 place-items-center rounded-full bg-terracotta-ink text-on-accent transition-[background-color,transform] hover:bg-terracotta-ink-hover active:scale-90 motion-reduce:active:scale-100 ${sosFocusRing}`}
-            >
-              <Heart size={28} fill="currentColor" aria-hidden="true" />
+              {pending.length > 0 ? "Seguir libremente" : "Listo por hoy"}
             </button>
           </div>
-          <p className="mt-5 text-micro font-medium tabular-nums text-ink-subtle">
-            {pending.length === 1 ? "Es el último por votar" : `Quedan ${pending.length} por votar`}
-            {filter !== "todos" && ` en ${NAME_FILTERS.find((f) => f.id === filter)?.label.toLowerCase()}`}
-          </p>
-        </article>
+        </div>
+      ) : card ? (
+        <>
+          {!roundState.active && pending.length > 3 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-y border-line py-2.5">
+              <p className="text-meta text-ink-muted">¿Solo tienes un minuto hoy?</p>
+              <button
+                type="button"
+                onClick={() => setRoundState({ active: true, done: 0, matched: [] })}
+                className={chip(false)}
+              >
+                Ronda rápida de 3
+              </button>
+            </div>
+          )}
+
+          {/* La única caja de la pantalla: el nombre se toca y se desliza como una unidad. */}
+          <article
+            ref={cardRef}
+            aria-labelledby={`${baseId}-nombre`}
+            onTouchStart={(e) => setTouchStart(e.targetTouches[0].clientX)}
+            onTouchMove={(e) => {
+              if (touchStart !== null) setSwipeOffset(e.targetTouches[0].clientX - touchStart);
+            }}
+            onTouchEnd={onTouchEnd}
+            // Sigue al dedo; la vuelta al centro y la salida del voto son Web Animations (throwCard, onTouchEnd).
+            style={{ transform: touchStart !== null ? `translateX(${swipeOffset}px) rotate(${swipeOffset * 0.05}deg)` : undefined }}
+            className="w-full touch-pan-y select-none rounded-3xl border border-line-strong bg-surface px-6 pb-6 pt-9 text-center shadow-tool"
+          >
+            {roundState.active && (
+              <p className="mb-3 inline-flex items-center rounded-full bg-sage-wash px-3 py-1 text-micro font-bold tabular-nums text-sage-ink">
+                Ronda rápida · {roundState.done + 1} de 3
+              </p>
+            )}
+            <h4 id={`${baseId}-nombre`} className="break-words font-display text-[2.5rem] font-bold leading-[1.1] text-ink">
+              {card.name}
+            </h4>
+            {(card.origin || card.gender) && (
+              <p className="mt-2 text-meta font-bold text-sage-ink">
+                {[card.origin, card.gender ? GENDER_LABEL[card.gender] : ""].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {card.meaning && (
+              <p className="mx-auto mt-3 max-w-xs font-display text-body text-ink-muted">“{card.meaning}”</p>
+            )}
+            <p className="mt-3 text-micro font-medium text-ink-subtle">{sourceLabel(card)}</p>
+
+            <div className="mt-7 flex justify-center gap-6">
+              <button
+                type="button"
+                onClick={() => throwCard(card, "nope")}
+                aria-label={`No me gusta ${card.name}`}
+                className={`grid h-16 w-16 place-items-center rounded-full border border-line-control bg-surface-raised text-ink-muted transition-[background-color,transform] hover:bg-surface-hover hover:text-ink active:scale-90 motion-reduce:active:scale-100 ${sosFocusRing}`}
+              >
+                <X size={28} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => throwCard(card, "like")}
+                aria-label={`Me gusta ${card.name}`}
+                className={`grid h-16 w-16 place-items-center rounded-full bg-terracotta-ink text-on-accent transition-[background-color,transform] hover:bg-terracotta-ink-hover active:scale-90 motion-reduce:active:scale-100 ${sosFocusRing}`}
+              >
+                <Heart size={28} fill="currentColor" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-5 text-micro font-medium tabular-nums text-ink-subtle">
+              {pending.length === 1 ? "Es el último por votar" : `Quedan ${pending.length} por votar`}
+              {filter !== "todos" && ` en ${NAME_FILTERS.find((f) => f.id === filter)?.label.toLowerCase()}`}
+            </p>
+            {roundState.active && (
+              <button
+                type="button"
+                onClick={() => setRoundState({ active: false, done: 0, matched: [] })}
+                className={`mt-1 inline-flex min-h-11 items-center rounded-lg px-2 text-micro font-bold text-ink-muted underline-offset-4 hover:text-ink hover:underline ${sosFocusRing}`}
+              >
+                Salir de la ronda rápida
+              </button>
+            )}
+          </article>
+        </>
       ) : (
         <div className="flex w-full flex-col items-center border-y border-line py-8 text-center">
           <Heart size={28} strokeWidth={1.75} className="text-sage-ink" aria-hidden="true" />
@@ -4434,13 +4967,31 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
           </h4>
           <p className="mt-1 max-w-xs text-meta text-ink-muted">
             {cards.length === 0
-              ? "Escribe uno que te guste o pide ideas a PandaIA."
+              ? "Escribe uno que te guste, inicia una ronda rápida de 3 o pide más ideas a PandaIA."
               : filter !== "todos"
                 ? "Prueba con otro filtro, escribe un nombre o pide más ideas."
                 : matches.length > 0
-                  ? `Coinciden en ${matches.length} ${matches.length === 1 ? "nombre" : "nombres"}. Puedes seguir buscando.`
-                  : "Escribe un nombre o pide más ideas a PandaIA."}
+                  ? `Coinciden en ${matches.length} ${matches.length === 1 ? "nombre" : "nombres"}. Puedes iniciar una ronda rápida de 3.`
+                  : "Escribe un nombre o juega una ronda rápida de 3 ideas nuevas."}
           </p>
+          <button
+            type="button"
+            disabled={isLoadingMore}
+            onClick={() => void startQuickRoundWithIdeas()}
+            className={`mt-4 ${chip(false)}`}
+          >
+            {isLoadingMore ? (
+              <>
+                <LoaderCircle size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                Trayendo 3 ideas…
+              </>
+            ) : (
+              <>
+                <Sparkles size={15} className="text-terracotta-ink" aria-hidden="true" />
+                Ronda rápida: traer 3 ideas
+              </>
+            )}
+          </button>
           {discarded.length > 0 && (
             <button
               type="button"
@@ -4506,7 +5057,19 @@ export function VotadorNombres({ showToast }: { showToast: ShowToast }) {
               <ListRow
                 key={m.id}
                 title={<span className="font-display text-subtitle">{m.name}</span>}
-                trailing={<MatchChips likers={likersOf(m)} readyAt={matchesReadyAt} />}
+                trailing={
+                  <span className="flex items-center gap-1">
+                    <MatchChips likers={likersOf(m)} readyAt={matchesReadyAt} />
+                    <button
+                      type="button"
+                      onClick={() => unlike(m)}
+                      aria-label={`Quitar ${m.name} de tus favoritos`}
+                      className={`-me-2 ${iconButton}`}
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  </span>
+                }
               />
             ))}
           </ListGroup>

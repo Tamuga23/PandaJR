@@ -29,7 +29,7 @@ export function actorLabel(a: Pick<Activity, "actorName" | "actorRole">): string
 
 /** Los abrazos no llevan a ningún sitio: el resto abre lo que cambió. */
 export const AVISO_OPENS: Record<ActivityKind, boolean> = {
-  hug: false, mood: true, event: true, task: true, journal: true, name: true, match: true, kicks: true,
+  hug: false, mood: true, event: true, task: true, journal: true, name: true, match: true, kicks: true, spark: true,
 };
 
 export function AvisosBell({

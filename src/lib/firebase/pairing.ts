@@ -104,7 +104,7 @@ export type MomStatus = {
   updatedAt: Date | null;
 };
 
-export type Nudge = { id: string; fromName?: string; fromRole: string; kind: string; createdAt: Date };
+export type Nudge = { id: string; fromName?: string; fromRole: string; kind: string; note?: string; createdAt: Date };
 
 export type InvitePreview = {
   pregnancyId: string;
@@ -1356,32 +1356,75 @@ export function listenToMomStatus(
 }
 
 // --- JOURNAL (Diario de a Dos) ---
-export async function addJournalEntry(pregnancyId: string, authorRole: string, authorName: string, text: string, tag?: string, mood?: string) {
-  const ref = doc(collection(db, "pregnancies", pregnancyId, "journal"));
+const MAX_JOURNAL_PHOTO_CHARS = 220_000;
+
+function sanitizeJournalPhoto(v: unknown): string | null {
+  return typeof v === "string" && v.startsWith("data:image/jpeg;base64,") && v.length <= MAX_JOURNAL_PHOTO_CHARS
+    ? v
+    : null;
+}
+
+function sanitizeJournalWeek(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 42 ? v : null;
+}
+
+export async function addJournalEntry(
+  pregnancyId: string,
+  authorRole: string,
+  authorName: string,
+  text: string,
+  tag?: string,
+  mood?: string,
+  extra?: { id?: string; photo?: string | null; week?: number | null; createdAtMs?: number | null; authorUid?: string | null }
+): Promise<string> {
+  const col = collection(db, "pregnancies", pregnancyId, "journal");
+  const cleanId = typeof extra?.id === "string" ? extra.id.trim().replace(/\//g, "") : "";
+  const ref = cleanId ? doc(col, cleanId) : doc(col);
+  const photo = sanitizeJournalPhoto(extra?.photo);
+  const week = sanitizeJournalWeek(extra?.week);
+  const restoredAt =
+    typeof extra?.createdAtMs === "number" && Number.isFinite(extra.createdAtMs) && extra.createdAtMs > 1e11
+      ? Timestamp.fromMillis(extra.createdAtMs)
+      : null;
   await setDoc(ref, {
     authorRole,
     authorName,
-    authorUid: currentUid(),
+    authorUid: extra?.authorUid !== undefined ? extra.authorUid : currentUid(),
     text,
     tag: tag || null,
     mood: mood || null,
-    createdAt: serverTimestamp()
+    ...(photo ? { photo } : {}),
+    ...(week !== null ? { week } : {}),
+    createdAt: restoredAt ?? serverTimestamp(),
   });
+  return ref.id;
 }
 
 /**
  * Traspaso de recuerdos escritos "Solo en este teléfono" al diario compartido (al vincular).
- * Id determinista (`local-{id}`) para que repetir el traspaso no duplique; conserva la fecha original.
+ * Id determinista (`local-{id}`) para que repetir el traspaso no duplique; conserva la fecha, foto y semana.
  */
 export async function importJournalEntries(
   pregnancyId: string,
-  entries: Array<{ id: string; authorRole?: string; authorName?: string; text: string; tag?: string | null; mood?: string | null; createdAt?: number }>
+  entries: Array<{
+    id: string;
+    authorRole?: string;
+    authorName?: string;
+    text: string;
+    tag?: string | null;
+    mood?: string | null;
+    photo?: string | null;
+    week?: number | null;
+    createdAt?: number;
+  }>
 ): Promise<void> {
   const uid = currentUid();
   await Promise.all(
     entries.map((e) => {
       const safeId = `local-${String(e.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || "x"}`;
       const at = typeof e.createdAt === "number" && Number.isFinite(e.createdAt) && e.createdAt > 1e11 ? Timestamp.fromMillis(e.createdAt) : null;
+      const photo = sanitizeJournalPhoto(e.photo);
+      const week = sanitizeJournalWeek(e.week);
       return setDoc(doc(db, "pregnancies", pregnancyId, "journal", safeId), {
         authorRole: e.authorRole ?? null,
         authorName: e.authorName ?? null,
@@ -1389,6 +1432,8 @@ export async function importJournalEntries(
         text: e.text,
         tag: e.tag || null,
         mood: e.mood || null,
+        ...(photo ? { photo } : {}),
+        ...(week !== null ? { week } : {}),
         createdAt: at ?? serverTimestamp(),
       });
     })
@@ -1774,6 +1819,92 @@ export function listenToReadings(
 }
 
 // =====================================================================================
+// Pregunta del día en pareja: shared_data/daily_spark
+// Ruta: entries.{aaaa-mm-dd}.{uid} → { promptId, text, name?, role?, at }
+// Cada miembro escribe únicamente su propio uid con FieldPath: nunca pisa la respuesta del otro.
+// =====================================================================================
+
+export type DailySparkAnswer = {
+  promptId: string;
+  text: string;
+  name?: string;
+  role?: MemberRole;
+  at?: Date;
+};
+
+export type DailySparkEntries = Record<string, Record<string, DailySparkAnswer>>;
+
+export async function setDailySparkAnswer(
+  pregnancyId: string,
+  dateKey: string,
+  by: { uid: string; name?: string; role?: MemberRole },
+  answer: { promptId: string; text: string } | null
+): Promise<void> {
+  const day = String(dateKey).trim();
+  if (!day || day.length > 16 || !by?.uid) throw new TypeError("dateKey o uid inválido");
+  const cleanAnswer = answer ? cleanText(answer.text, 140) : undefined;
+  const cleanPrompt = answer ? cleanText(answer.promptId, 60) : undefined;
+  await setDoc(
+    sharedRef(pregnancyId, "daily_spark"),
+    {
+      entries: {
+        [day]: {
+          [by.uid]:
+            answer && cleanAnswer && cleanPrompt
+              ? stripUndefined({
+                  promptId: cleanPrompt,
+                  text: cleanAnswer,
+                  name: cleanText(by.name, 60),
+                  role: by.role,
+                  at: serverTimestamp(),
+                })
+              : deleteField(),
+        },
+      },
+      updatedAt: serverTimestamp(),
+    },
+    { mergeFields: [new FieldPath("entries", day, by.uid), "updatedAt"] }
+  );
+}
+
+export function listenToDailySpark(
+  pregnancyId: string,
+  callback: (entries: DailySparkEntries, meta: SharedDocMeta) => void,
+  onError?: ErrorCallback
+) {
+  return listenSharedDoc(
+    pregnancyId,
+    "daily_spark",
+    (data, meta) => {
+      const out: DailySparkEntries = {};
+      const raw = data?.entries;
+      if (isPlainObject(raw)) {
+        for (const [day, byUid] of Object.entries(raw)) {
+          if (!isPlainObject(byUid) || day.length > 16) continue;
+          const dayAnswers: Record<string, DailySparkAnswer> = {};
+          for (const [uid, item] of Object.entries(byUid)) {
+            if (!isPlainObject(item)) continue;
+            const text = cleanText(item.text, 140);
+            const promptId = cleanText(item.promptId, 60);
+            if (!text || !promptId) continue;
+            dayAnswers[uid] = stripUndefined({
+              promptId,
+              text,
+              name: cleanText(item.name, 60),
+              role: item.role === "mama" || item.role === "papa" ? item.role : undefined,
+              at: toDate(item.at) ?? undefined,
+            });
+          }
+          if (Object.keys(dayAnswers).length > 0) out[day] = dayAnswers;
+        }
+      }
+      callback(out, meta);
+    },
+    onError
+  );
+}
+
+// =====================================================================================
 // Preparación de cita por ítem
 // Ruta: shared_data/prep_{eventId} → { items: { [texto]: bool }, questions: { [texto]: bool }, updatedAt }
 // =====================================================================================
@@ -2039,12 +2170,20 @@ export function isMatch(
 export async function sendNudge(
   pregnancyId: string,
   from: { uid: string; name?: string; role: MemberRole },
-  kind: "hug"
+  kind: "hug",
+  note?: string
 ): Promise<void> {
   const ref = doc(collection(db, "pregnancies", pregnancyId, "nudges"));
   await setDoc(
     ref,
-    stripUndefined({ fromUid: from.uid, fromName: cleanText(from.name, 60), fromRole: from.role, kind, createdAt: serverTimestamp() })
+    stripUndefined({
+      fromUid: from.uid,
+      fromName: cleanText(from.name, 60),
+      fromRole: from.role,
+      kind,
+      note: cleanText(note, 110),
+      createdAt: serverTimestamp(),
+    })
   );
 }
 
@@ -2084,6 +2223,7 @@ export function listenToNudges(
           fromName: typeof d.fromName === "string" ? d.fromName : undefined,
           fromRole: typeof d.fromRole === "string" ? d.fromRole : "",
           kind: typeof d.kind === "string" ? d.kind : "hug",
+          note: cleanText(d.note, 110),
           createdAt,
         });
       }
@@ -2098,8 +2238,8 @@ export function listenToNudges(
 // =====================================================================================
 // La regla de «resto de subcolecciones» de firestore.rules ya la deja a los miembros.
 
-export type ActivityKind = "hug" | "mood" | "event" | "task" | "journal" | "name" | "match" | "kicks";
-const ACTIVITY_KINDS: readonly ActivityKind[] = ["hug", "mood", "event", "task", "journal", "name", "match", "kicks"];
+export type ActivityKind = "hug" | "mood" | "event" | "task" | "journal" | "name" | "match" | "kicks" | "spark";
+const ACTIVITY_KINDS: readonly ActivityKind[] = ["hug", "mood", "event", "task", "journal", "name", "match", "kicks", "spark"];
 
 /** Algo que hizo un miembro, contado sin su nombre («agendó «Ecografía»»): quien lee le antepone el nombre. */
 export type Activity = {
