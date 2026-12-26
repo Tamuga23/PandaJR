@@ -19,6 +19,14 @@ export type BabyLink =
   | "b-registro" | "b-vacunas" | "b-controles" | "b-crecimiento" | "b-desarrollo" | "b-sueno" | "b-comer" | "b-higiene"
   | "b-insumos" | "b-auxilios" | "b-seguridad" | "b-ustedes" | "b-juegos" | "b-medicinas" | "b-llanto";
 
+/** Herramientas del bebé en «Juntos» (ToolId de src/lib/tools.ts las incluye). */
+export type BabyToolId = BabyLink | "b-resumen" | "b-sintomas" | "b-ano";
+export const BABY_TOOL_IDS: readonly BabyToolId[] = [
+  "b-registro", "b-vacunas", "b-controles", "b-crecimiento", "b-desarrollo", "b-sueno", "b-comer", "b-higiene", "b-insumos", "b-auxilios",
+  "b-seguridad", "b-ustedes", "b-juegos", "b-medicinas", "b-llanto", "b-resumen", "b-sintomas", "b-ano",
+];
+export const isBabyTool = (id: string | null | undefined): id is BabyToolId => !!id && (BABY_TOOL_IDS as readonly string[]).includes(id);
+
 const t = (id: string, from: number, to: number, who: BabyTask["who"], text: string, why: string, open?: BabyLink, src?: SourceId): BabyTask => ({ id, from, to, who, text, why, ...(open ? { open } : {}), ...(src ? { src } : {}) });
 
 export const BABY_TASKS: readonly BabyTask[] = [

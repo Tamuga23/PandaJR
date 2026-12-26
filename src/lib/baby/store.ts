@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePandaStore } from "@/store/usePandaStore";
-import { currentUid, listenToBabyDoc, mergeBabyDoc, replayBabyItem, setBabyItem, type BabyItems } from "@/lib/firebase/pairing";
+import { currentUid, listenToBabyDoc, logActivity, mergeBabyDoc, replayBabyItem, setBabyItem, type BabyItems } from "@/lib/firebase/pairing";
 import { linkedFromLocalKey, localToSharedFlag } from "@/lib/seeds";
 import { babyAge, dayKey, plusDays, sanitizeBabyProfile, type BabyAge, type BabyProfile } from "./age";
 import { sanitizeEntry, type LogEntry, type Med } from "./log";
@@ -270,6 +270,16 @@ export function restoreItem(doc: BabyDoc, id: string, value: object): Promise<bo
   const u = Date.now();
   return write(spaceNow(), doc, id, { ...value, u }, u);
 }
+
+/** Deja un aviso en la bandeja de la pareja («anotó las vacunas de los 2 meses»). Solo para lo importante. */
+export function tellPartner(text: string): void {
+  const { profile } = usePandaStore.getState();
+  const uid = currentUid();
+  if (profile.pregnancyId && uid) logActivity(profile.pregnancyId, { uid, name: profile.name, role: profile.role }, "baby", text);
+}
+
+/** Hora actual para los manejadores de un toque (nunca durante el render). */
+export const nowMs = (): number => Date.now();
 
 export function newId(): string {
   try {

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { CALL_TODAY_SIGNS, URGENT_SIGNS, detectAlarm } from "@/lib/urgency";
+import { detectCareAlarm } from "@/lib/baby/babyUrgency";
+import { babySystemPrompt, givesDose, sanitizeBabyChat, stripDoses } from "@/lib/baby/prompt";
+
+// Modelo configurable sin tocar código (GEMINI_MODEL en el despliegue). Sin la variable, el de siempre.
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_HISTORY_TEXT_CHARS = 4000;
@@ -69,9 +74,18 @@ export async function POST(req: NextRequest) {
     // Preguntas sugeridas por la propia app (chips, decodificador de ecografías): son educativas.
     const fromSuggestion = context.source === "suggestion";
 
+    // El bebé ya nació: PandaIA habla de crianza, con su edad y lo anotado. Sin una edad válida, sigue el embarazo.
+    const baby = context.stage === "crianza" ? sanitizeBabyChat(context.baby) : null;
+
     // Pre-chequeo en servidor: no depende del modelo ni de la clave. Si la semana no
     // llega, el detector aplica todas las señales (ante la duda, urgente).
-    const detected = detectAlarm(message, knownWeek);
+    let detected: Alarm;
+    if (baby) {
+      const care = detectCareAlarm(message, { ageDays: baby.ageDays, isMom: context.userRole === "mama" });
+      detected = { urgent: care.urgent, matches: [...care.baby, ...care.mom], confidence: care.confidence };
+    } else {
+      detected = detectAlarm(message, knownWeek);
+    }
     alarm = fromSuggestion ? { ...detected, confidence: "low" } : detected;
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -139,7 +153,12 @@ REGLA DE ORO DE ANCLAJE POR SEMANA GESTACIONAL (SEMANA ${currentWeek}):
 2. NUNCA des hitos o recomendaciones descontextualizadas de otros trimestres sin aclarar el porqué. Si el usuario hace una pregunta general ("¿qué comer?", "¿qué hacer?", "¿cómo va el bebé?"), responde SIEMPRE contextualizado a la SEMANA ${currentWeek}.`;
     }
 
-    const systemInstruction = `Eres PandaIA, el asistente con inteligencia artificial de la aplicación PandaJr.
+    const systemInstruction = baby ? babySystemPrompt(baby, {
+      role: userRole,
+      userName,
+      today: new Date().toISOString().split("T")[0],
+      alarmNotice: localAlarmNotice.replaceAll("PROTOCOLO DE ALERTA ROJA", "candado de URGENCIAS"),
+    }) : `Eres PandaIA, el asistente con inteligencia artificial de la aplicación PandaJr.
 Tu misión es acompañar y orientar a la pareja durante el embarazo (${userRole === "papa" ? "enfocándote en el rol activo del papá, al que la app llama copiloto" : "enfocándote en el bienestar integral de la mamá"}) con información general y apoyo afectivo. Orientas: no diagnosticas ni reemplazas la valoración de ${obstetraDe}.
 
 ${weekBlock}
@@ -237,7 +256,7 @@ ${localAlarmNotice}`;
     });
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: GEMINI_MODEL,
       contents,
       config: {
         systemInstruction,
@@ -251,7 +270,7 @@ ${localAlarmNotice}`;
             },
             urgency: {
               type: Type.BOOLEAN,
-              description: "true solo si el mensaje describe una señal del PROTOCOLO DE ALERTA ROJA según sus reglas de aplicación (las señales graves cuentan aunque sean dudosas; los síntomas comunes, solo con sus rasgos de alarma); false en cualquier otro caso."
+              description: baby ? "true solo si el mensaje describe algo que pasa ahora y está en las listas del candado de URGENCIAS; false en cualquier otro caso." : "true solo si el mensaje describe una señal del PROTOCOLO DE ALERTA ROJA según sus reglas de aplicación (las señales graves cuentan aunque sean dudosas; los síntomas comunes, solo con sus rasgos de alarma); false en cualquier otro caso."
             },
             urgencyReason: {
               type: Type.STRING,
@@ -295,7 +314,9 @@ ${localAlarmNotice}`;
       parsed = { reply: outputText };
     }
 
-    const reply = typeof parsed.reply === "string" && parsed.reply.trim() ? parsed.reply : "";
+    const modelReply = typeof parsed.reply === "string" && parsed.reply.trim() ? parsed.reply : "";
+    // Con el bebé en casa, ninguna dosis sale de aquí aunque el modelo la escriba.
+    const reply = baby && modelReply ? stripDoses(modelReply).text : modelReply;
     if (!reply) {
       return NextResponse.json({ reply: ERROR_REPLY, ...urgencyFields(alarm) }, { status: 502 });
     }
@@ -304,7 +325,7 @@ ${localAlarmNotice}`;
     const out: Json = { reply, ...urgency };
     if (parsed.appointment && typeof parsed.appointment === "object") out.appointment = parsed.appointment;
     // Con urgencia, la tarjeta de llamada es lo único que debe destacar.
-    if (!urgency.urgency && parsed.card && typeof parsed.card === "object") out.card = parsed.card;
+    if (!urgency.urgency && parsed.card && typeof parsed.card === "object" && !(baby && givesDose(JSON.stringify(parsed.card)))) out.card = parsed.card;
 
     return NextResponse.json(out);
   } catch (error: unknown) {

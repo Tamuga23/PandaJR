@@ -59,7 +59,7 @@ import { AvisosBell, AvisosSheet, HugMoment, type NextAppointment } from "@/comp
 import { formatDateShort, formatDayCountdown, formatRelative, repairMojibake } from "@/lib/format";
 import { isLegacySeedEvent, linkedFromLocalKey, localToSharedFlag } from "@/lib/seeds";
 import { Compass, Calendar, Bot, Send, CheckCircle2, Circle, ChevronRight, ChevronLeft, HeartPulse, Baby, Info, ChevronDown, ChevronUp, Sparkles, Heart, X, Users, AlertTriangle, AlertCircle, FileText, Settings, Paperclip, Share2, RotateCcw, RotateCw, Stethoscope, PhoneCall, Check, Copy, Edit3, Sun, Moon, SunMoon, RefreshCw, UserMinus, Lightbulb, CalendarCheck, CalendarClock, CalendarX, Smartphone, Sprout, KeyRound, HeartHandshake } from "lucide-react";
-import { CallActions } from "@/components/CallActions";
+import { CallActions, PediatricianCallLink } from "@/components/CallActions";
 import { CareTeamSheet } from "@/components/CareTeamForm";
 import { AccountSheet } from "@/components/AccountSheet";
 import { useAccount } from "@/lib/useAccount";
@@ -143,6 +143,16 @@ import { GrowingPlant } from "@/components/GrowingPlant";
 import { Wordmark } from "@/components/Wordmark";
 import { PandaMark } from "@/components/PandaMark";
 import { BotanicalRule, ListGroup, ListRow, RowButton, Section } from "@/components/ui/List";
+import { BabyToday } from "@/components/baby/BabyToday";
+import { BirthSheet } from "@/components/baby/BirthSheet";
+import { BabySymptomsSheet } from "@/components/baby/UrgentViews";
+import type { BabyToolProps } from "@/components/baby/types";
+import { useBabyChatContext } from "@/components/baby/useBabyChat";
+import { ageLabel, careAge, type AgeParts, type BabyAge, type BabyProfile } from "@/lib/baby/age";
+import { detectCareAlarm } from "@/lib/baby/babyUrgency";
+import type { FirstAidId } from "@/lib/baby/firstAid";
+import { babyChips, babyWelcome } from "@/lib/baby/prompt";
+import { useBabyProfile, useBabySync, useClock } from "@/lib/baby/store";
 
 type Tab = "planificacion" | "agenda" | "herramientas" | "pandaia";
 
@@ -278,6 +288,9 @@ function humanError(e: unknown, fallback: string): string {
 function isOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
+
+/** Edad cero: antes de nacer, las guías del bebé se leen desde el primer día. */
+const ZERO_AGE: AgeParts = { days: 0, weeks: 0, months: 0, monthDays: 0 };
 
 /** Re-render periódico para que "hace 5 minutos" y "en 48 h" no se congelen. */
 function useNow(intervalMs: number): Date {
@@ -1004,8 +1017,14 @@ function ProfileModal({
   onStartLink,
   dueDateNeedsReview = false,
   afterUnlinkFocusRef,
+  baby,
+  onEditBaby,
 }: {
   profile: UserProfile;
+  /** null: todavía no nace. */
+  baby: { profile: BabyProfile; age: BabyAge } | null;
+  /** Abre «Ya nació» o la ficha del bebé, encima de Ajustes. */
+  onEditBaby: () => void;
   /** Guarda una fecha elegida a propósito (al instante; con vínculo, también para la pareja). */
   onSaveDating: (dating: DatingChoice) => void;
   /** Ajustes locales (comparación de tamaño): se guardan al cambiarlos. */
@@ -1252,7 +1271,20 @@ function ProfileModal({
             <AccessSection profile={profile} partner={partner} showToast={showToast} onStartLink={onStartLink} />
           </Section>
 
-          <Section as="h3" title="Embarazo">
+          <Section as="h3" title="Bebé">
+            <ListGroup>
+              <ListRow
+                leading={<Baby size={20} strokeWidth={1.75} />}
+                title={baby ? (baby.profile.name ?? "Tu bebé") : "Registrar el nacimiento"}
+                meta={baby ? `${ageLabel(baby.age)}. Ver o corregir su ficha` : "Cuando nazca, la app pasa a su primer año. Lo del embarazo queda guardado"}
+                onClick={onEditBaby}
+                aria-haspopup="dialog"
+                trailing="chevron"
+              />
+            </ListGroup>
+          </Section>
+
+          <Section as="h3" title={baby ? "Salud" : "Embarazo"}>
             {/* Equipo de salud (compartido con la pareja) y fecha: una lista; el editor de fecha se abre debajo. */}
             <div ref={datingRef} className="scroll-mt-4">
               <ListGroup>
@@ -1264,7 +1296,7 @@ function ProfileModal({
                   aria-haspopup="dialog"
                   trailing="chevron"
                 />
-                <ListRow
+                {!baby && <ListRow
                   leading={<CalendarClock size={20} strokeWidth={1.75} />}
                   title={currentGa.label}
                   meta={
@@ -1282,7 +1314,7 @@ function ProfileModal({
                       </RowButton>
                     ) : undefined
                   }
-                />
+                />}
               </ListGroup>
               {datingOpen && (
                 <div className="mt-4">
@@ -2050,6 +2082,16 @@ export default function PandaJrApp() {
   }, [dismissToast]);
   useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
 
+  // --- El bebé (desde que nace) ---
+  // Con ficha, la app pasa a la etapa de crianza en los dos teléfonos: Guía, Agenda, Juntos, Síntomas y PandaIA
+  // hablan del bebé. Lo del embarazo sigue guardado. Sin ficha, nada de lo de abajo cambia.
+  const babyClock = useClock(60_000);
+  const { profile: babyProfile, age: babyAgeNow } = useBabyProfile(babyClock);
+  const born = !!babyProfile && !!babyAgeNow;
+  const onBabyWriteError = useCallback((retry: () => void) => showToast("No pudimos guardar esa anotación.", retry, "Reintentar"), [showToast]);
+  useBabySync(onBabyWriteError);
+  const [birthOpen, setBirthOpen] = useState(false);
+
   // --- Firebase Real-time Sync ---
   // FPP compartida fuera de rango (dato remoto dudoso): la semana queda sin confirmar y la Guía y
   // Ajustes avisan "Revisa la fecha en Ajustes". Estado de interfaz, derivado del último snapshot.
@@ -2212,14 +2254,19 @@ export default function PandaJrApp() {
    * `section`: el id de una sección dentro de la herramienta (la guía del acompañante) para abrirla ahí.
    */
   const openTool = (tool: string, section?: string) => {
-    if (tool === "sos") {
+    if (tool === "sos" || (tool === "b-sintomas" && born)) {
       setSymptomsOpen(true);
       return;
     }
     goToTab("herramientas", true);
     setToolOpenRequest({ tool, nonce: Date.now(), section });
   };
-  const openSymptoms = () => setSymptomsOpen(true);
+  // Con el bebé en casa, la hoja puede abrirse directo en una ficha de primeros auxilios o en las señales de la mamá.
+  const [symptomsAt, setSymptomsAt] = useState<{ aid?: FirstAidId; person?: "bebe" | "mama" }>({});
+  const openSymptoms = (at: { aid?: FirstAidId; person?: "bebe" | "mama" } = {}) => {
+    setSymptomsAt(at);
+    setSymptomsOpen(true);
+  };
   // «Lo que toca esta semana» es una sola lista, en la Guía: Juntos y la Agenda llevan a ella (desplegada y
   // con el foco en su título) en lugar de repetirla.
   const openLoQueToca = () => {
@@ -2673,7 +2720,24 @@ export default function PandaJrApp() {
 
   // Ancho de la columna de contenido. Móvil: la columna de siempre (max-w-md). Escritorio (≥1024px):
   // una columna cómoda de 720px junto al riel de navegación; la Guía a ≥1280px se abre a dos columnas.
-  const columnWidth = activeTab === "planificacion" ? "lg:max-w-[45rem] xl:max-w-[70rem]" : "lg:max-w-[45rem]";
+  const columnWidth = activeTab === "planificacion" && !born ? "lg:max-w-[45rem] xl:max-w-[70rem]" : "lg:max-w-[45rem]";
+  // Lo que necesitan las herramientas del bebé. Antes de nacer: edad cero, para poder leer lo de los primeros días.
+  const babyCare = babyAgeNow ? careAge(babyAgeNow) : ZERO_AGE;
+  const babyCtx: Omit<BabyToolProps, "open" | "active" | "showToast"> = {
+    baby: born ? babyProfile : null,
+    age: babyAgeNow,
+    care: babyCare,
+    month: babyCare.months,
+    isMom: profile.role === "mama",
+    onBook: (preset) => agendaRef.current?.openNew(preset),
+    onAsk: (question) => {
+      setSymptomsOpen(false);
+      setAiInitialQuery(question);
+      goToTab("pandaia", true);
+    },
+    onEditBaby: () => setBirthOpen(true),
+  };
+  const babyChat = babyProfile && babyAgeNow ? { profile: babyProfile, age: babyAgeNow, care: babyCare } : null;
 
   return (
     // overflow-x-clip (no hidden): hidden crea un contenedor de scroll y anula el sticky del header.
@@ -2699,7 +2763,7 @@ export default function PandaJrApp() {
                 teléfono) queda el icono, como en la barra: la etiqueta sigue siendo el nombre accesible. */}
             <button
               type="button"
-              onClick={openSymptoms}
+              onClick={() => openSymptoms()}
               aria-haspopup="dialog"
               aria-label="Síntomas: señales de alarma y a quién llamar"
               className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-line-strong px-3.5 text-meta font-bold text-ink transition-colors hover:bg-surface-hover max-[300px]:w-11 max-[300px]:px-0 ${FOCUS_RING}`}
@@ -2768,6 +2832,38 @@ export default function PandaJrApp() {
           </div>
         )}
         <div className={activeTab === "planificacion" ? "block w-full h-full" : "hidden"}>
+          {babyProfile && babyAgeNow ? (
+            <BabyToday
+              baby={babyProfile}
+              age={babyAgeNow}
+              care={babyCtx.care}
+              isMom={profile.role === "mama"}
+              showToast={showToast}
+              onOpenTool={openTool}
+              onOpenSymptoms={() => openSymptoms()}
+              onEditBaby={() => setBirthOpen(true)}
+              nextEvent={nextAppointment ? { title: nextAppointment.title, when: nextAppointment.when } : null}
+              onOpenEvent={() => { if (nextAppointment) setSelectedPrepEvent(nextAppointment.ev); }}
+              momCard={
+                <MomStatusCard
+                  profile={profile}
+                  remoteMomStatus={remoteMomStatus}
+                  remoteLoaded={momStatusLoaded}
+                  partner={partner}
+                  showToast={showToast}
+                  onRequestLink={startLinkFlow}
+                />
+              }
+              active={activeTab === "planificacion"}
+            />
+          ) : (
+          <>
+          {/* Desde la 36, registrar el nacimiento queda a un toque (antes: en Juntos y en Ajustes, por si llega pronto). */}
+          {ga.source !== "unknown" && ga.weeks !== undefined && ga.weeks >= 36 && (
+            <ListGroup edges className="mt-3 px-0 [--gutter:1rem] lg:mx-8 lg:[--gutter:0px]" bleed={false}>
+              <ListRow onClick={() => setBirthOpen(true)} aria-haspopup="dialog" leading={<Baby size={20} strokeWidth={1.75} />} title="¿Ya nació?" meta="Regístralo y la app cambia con ustedes" trailing="chevron" />
+            </ListGroup>
+          )}
           <GuiaPapaView
             showToast={showToast}
             profile={profile}
@@ -2789,9 +2885,12 @@ export default function PandaJrApp() {
               goToTab("pandaia", true);
             }}
           />
+          </>
+          )}
         </div>
         <div className={activeTab === "agenda" ? "block w-full h-full" : "hidden"}>
           <AgendaView
+            baby={babyProfile && babyAgeNow ? { birthDate: babyProfile.birthDate, label: `${babyProfile.name ?? "Tu bebé"} · ${ageLabel(babyAgeNow).toLowerCase()}` } : null}
             ref={agendaRef}
             onOpenWeekList={openLoQueToca}
             showToast={showToast}
@@ -2808,11 +2907,11 @@ export default function PandaJrApp() {
           />
         </div>
         <div className={activeTab === "herramientas" ? "block w-full h-full" : "hidden"}>
-          <HerramientasView showToast={showToast} profile={profile} openRequest={toolOpenRequest} active={activeTab === "herramientas"} onRequestLink={startLinkFlow} onOpenWeekList={openLoQueToca} ga={ga} dueDateNeedsReview={dueDateNeedsReview} />
+          <HerramientasView showToast={showToast} profile={profile} openRequest={toolOpenRequest} active={activeTab === "herramientas"} onRequestLink={startLinkFlow} onOpenWeekList={openLoQueToca} ga={ga} dueDateNeedsReview={dueDateNeedsReview} baby={babyCtx} />
         </div>
         <div className={activeTab === "pandaia" ? "flex-1 flex flex-col w-full h-full overflow-hidden" : "hidden"}>
           <PandaIAView
-            key={pid || "local"}
+            key={`${pid || "local"}${born ? "-crianza" : ""}`}
             showToast={showToast}
             addEvent={handleAIAddEvent}
             events={events}
@@ -2820,7 +2919,10 @@ export default function PandaJrApp() {
             initialQuery={aiInitialQuery}
             clearInitialQuery={() => setAiInitialQuery("")}
             setActiveTab={(tab) => goToTab(tab, true)}
-            onOpenSymptoms={openSymptoms}
+            onOpenSymptoms={() => openSymptoms()}
+            baby={babyChat}
+            onOpenCare={openSymptoms}
+            active={activeTab === "pandaia"}
           />
         </div>
       </main>
@@ -2885,6 +2987,8 @@ export default function PandaJrApp() {
           onStartLink={startLinkFlow}
           dueDateNeedsReview={dueDateNeedsReview}
           afterUnlinkFocusRef={settingsButtonRef}
+          baby={babyProfile && babyAgeNow ? { profile: babyProfile, age: babyAgeNow } : null}
+          onEditBaby={() => setBirthOpen(true)}
         />
       )}
 
@@ -2921,7 +3025,29 @@ export default function PandaJrApp() {
         />
       )}
 
-      {symptomsOpen && (
+      {birthOpen && (
+        <BirthSheet
+          baby={born ? babyProfile : null}
+          dueDate={ga.dueDate ? toISODate(ga.dueDate) : profile.dueDate}
+          isMom={profile.role === "mama"}
+          onClose={() => setBirthOpen(false)}
+          onSaved={() => goToTab("planificacion", true)}
+          showToast={showToast}
+          stacked={isProfileModalOpen}
+        />
+      )}
+
+      {symptomsOpen && born && (
+        <BabySymptomsSheet
+          age={babyAgeNow}
+          isMom={profile.role === "mama"}
+          onAsk={babyCtx.onAsk}
+          onClose={() => setSymptomsOpen(false)}
+          initial={symptomsAt.aid ? { aid: symptomsAt.aid } : undefined}
+          initialPerson={symptomsAt.person}
+        />
+      )}
+      {symptomsOpen && !born && (
         <SintomasSheet
           profile={profile}
           onClose={() => setSymptomsOpen(false)}
@@ -4058,9 +4184,13 @@ interface ChatMessage {
   /**
    * "urgency": tarjeta de llamada por señal de alarma que parece estar ocurriendo.
    * "notice": aviso discreto cuando la señal aparece en una pregunta general o negada.
+   * "today": con el bebé en casa, algo que no es urgencia pero que hoy tiene que ver el pediatra.
    * "error": fallo de conexión con reintento.
    */
-  kind?: "urgency" | "notice" | "error";
+  kind?: "urgency" | "notice" | "today" | "error";
+  /** Con el bebé en casa: de quién es la señal, y la ficha de primeros auxilios que ayuda mientras llegan. */
+  about?: "bebe" | "mama";
+  aid?: FirstAidId;
   /** urgency: señales detectadas localmente. */
   matches?: AlarmSign[];
   /** urgency: motivo que marcó el servidor cuando no hubo coincidencia local. */
@@ -4094,19 +4224,23 @@ type ChatApiResponse = {
  * con las acciones de llamada a un toque. El texto va en role="alert"; las acciones
  * quedan fuera del alert para que el lector de pantalla no lea todos los botones de golpe.
  */
-function ChatUrgencyBubble({ id, matches, reason, live = true, role = "mama" }: { id: string; matches: AlarmSign[]; reason?: string; live?: boolean; role?: "papa" | "mama" }) {
+function ChatUrgencyBubble({ id, matches, reason, live = true, role = "mama", care }: { id: string; matches: AlarmSign[]; reason?: string; live?: boolean; role?: "papa" | "mama"; /** El bebé ya nació: la señal es suya o de la mamá en el posparto. */ care?: { about: "bebe" | "mama"; aid?: FirstAidId; onOpen: (at: { aid?: FirstAidId; person?: "bebe" | "mama" }) => void } }) {
   const titleId = React.useId();
   const first = matches[0];
   // Voz de quien lee: el papá lee la señal en tercera persona ("no la dejan retener líquidos").
-  const firstCopy = first ? signCopy(first, role) : null;
+  // Las señales de crianza ya vienen escritas para quien lee.
+  const firstCopy = first ? (care ? { title: first.title, detail: first.detail } : signCopy(first, role)) : null;
+  const mental = matches.some((m) => m.id === "salud-mental" || m.id === "pp-mental");
   const extra = matches.length - 1;
   const signLine = firstCopy
     ? `${firstCopy.title}${extra > 0 ? ` y ${extra} ${extra === 1 ? "señal más" : "señales más"}` : ""}.`
     : reason
       ? `${reason.replace(/[.\s]+$/, "")}.`
       : "Lo que describes puede ser una señal de alarma.";
-  const actionLine = first?.id === "salud-mental" && firstCopy
+  const actionLine = (first?.id === "salud-mental" || first?.id === "pp-mental") && firstCopy
     ? firstCopy.detail
+    : care?.about === "bebe"
+    ? "Llama a emergencias o llévalo a urgencias ahora."
     : role === "papa"
       ? "Llama a emergencias o vayan a urgencias ahora."
       : "Llama a emergencias o ve a urgencias ahora.";
@@ -4129,7 +4263,13 @@ function ChatUrgencyBubble({ id, matches, reason, live = true, role = "mama" }: 
       <div className="bg-surface p-3">
         {/* Salud mental (autolesión o suicidio, también en tercera persona): la línea de crisis del país va
             justo debajo de Emergencias, que sigue siendo la más fuerte. Sin línea, solo lo de siempre. */}
-        <CallActions context="chat" crisis={matches.some((m) => m.id === "salud-mental")} />
+        <CallActions context="chat" crisis={mental} who={care?.about === "bebe" ? "ped" : "ob"} />
+        {care && (
+          <button type="button" onClick={() => care.onOpen(care.aid ? { aid: care.aid } : { person: care.about })} aria-haspopup="dialog" className={`mt-1 ${TEXT_ACTION}`}>
+            {care.aid ? "Qué hacer mientras llegan" : "Ver las señales de alarma"}
+            <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </section>
   );
@@ -4140,7 +4280,7 @@ function ChatUrgencyBubble({ id, matches, reason, live = true, role = "mama" }: 
  * ("¿cómo saber si rompí fuente?") o negada ("no tengo fiebre"): no alarma, pero deja
  * las llamadas a un toque por si sí está pasando.
  */
-function ChatSafetyNote({ id, role }: { id: string; role: "papa" | "mama" }) {
+function ChatSafetyNote({ id, role, who = "ob" }: { id: string; role: "papa" | "mama"; who?: "ob" | "ped" }) {
   const [open, setOpen] = React.useState(false);
   const panelId = React.useId();
   return (
@@ -4167,8 +4307,25 @@ function ChatSafetyNote({ id, role }: { id: string; role: "papa" | "mama" }) {
         {open ? <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" /> : <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />}
       </button>
       <div id={panelId} hidden={!open}>
-        {open && <CallActions context="chat" className="mt-2" />}
+        {open && <CallActions context="chat" who={who} className="mt-2" />}
       </div>
+    </div>
+  );
+}
+
+/** Algo que no es urgencia pero que hoy tiene que ver el pediatra: se dice antes de que PandaIA conteste. */
+function ChatTodayNote({ id, matches, onOpen }: { id: string; matches: AlarmSign[]; onOpen: () => void }) {
+  return (
+    <div id={id} className="w-full shrink-0 rounded-2xl border border-line bg-surface px-4 py-3">
+      <p className="flex items-start gap-2 text-body text-ink">
+        <Info size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-terracotta-ink" aria-hidden="true" />
+        <span><strong className="font-bold">Que lo vea hoy el pediatra:</strong> {matches.map((m) => m.title.charAt(0).toLowerCase() + m.title.slice(1)).join(", ")}. {matches[0]?.detail}</span>
+      </p>
+      <PediatricianCallLink className="mt-3" />
+      <button type="button" onClick={onOpen} aria-haspopup="dialog" className={`mt-1 ${TEXT_ACTION}`}>
+        Cuándo sería urgencia
+        <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -4222,7 +4379,10 @@ function PandaIAView({
   initialQuery,
   clearInitialQuery,
   setActiveTab,
-  onOpenSymptoms
+  onOpenSymptoms,
+  baby,
+  onOpenCare,
+  active,
 }: {
   showToast: ShowToast,
   addEvent: (appt: { title: string; rawDate: string; time?: string; doctor?: string }) => AgendaEvent,
@@ -4231,8 +4391,14 @@ function PandaIAView({
   initialQuery?: string,
   clearInitialQuery?: () => void,
   setActiveTab?: (tab: Tab) => void,
-  onOpenSymptoms?: () => void
+  onOpenSymptoms?: () => void,
+  /** El bebé ya nació: PandaIA habla de él, con su edad y lo que anotan. null: sigue el embarazo. */
+  baby: { profile: BabyProfile; age: BabyAge; care: AgeParts } | null,
+  /** Abre Síntomas en una ficha de primeros auxilios o en las señales de la mamá. */
+  onOpenCare: (at: { aid?: FirstAidId; person?: "bebe" | "mama" }) => void,
+  active: boolean,
 }) {
+  const babyContext = useBabyChatContext(baby?.profile ?? null, baby?.age ?? null, baby?.care ?? ZERO_AGE, active);
   // Sin semana confirmada (null): sugerencias generales, sin trimestre ni "semana N" inventados.
   const getContextualChips = (week: number | null, role: "papa" | "mama") => {
     if (week === null) {
@@ -4400,10 +4566,16 @@ function PandaIAView({
   };
   // Semana que menciona PandaIA (saludo, sugerencias y decodificador). Sin confirmar → null: nunca una inventada.
   const chatWeek = profile.weekUnknown || !profile.week ? null : profile.week;
-  const welcomeMessage = (): ChatMessage => ({ id: 1, sender: "ai", text: getWelcomeText(chatWeek, profile.role, profile.name) });
+  const isMom = profile.role === "mama";
+  const welcomeText = () => (baby ? babyWelcome(baby.profile, baby.age, isMom, profile.name) : getWelcomeText(chatWeek, profile.role, profile.name));
+  const chipsNow = () => (baby ? babyChips(baby.age, isMom) : getContextualChips(chatWeek, profile.role));
+  /** Cambia una vez al día (o al corregir la ficha): entonces se renuevan el saludo y las sugerencias. */
+  const babyDay = baby ? `${baby.age.days}|${baby.profile.name ?? ""}` : "";
+  const welcomeMessage = (): ChatMessage => ({ id: 1, sender: "ai", text: welcomeText() });
 
   // La conversación se guarda en este teléfono (últimos 60 mensajes, por embarazo o "local").
-  const storageKey = chatStorageKey(profile.pregnancyId);
+  // La de crianza va aparte: la del embarazo no se mezcla ni se pierde.
+  const storageKey = `${chatStorageKey(profile.pregnancyId)}${baby ? "_crianza" : ""}`;
   const online = useOnline();
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const saved = loadStoredChat(storageKey);
@@ -4421,7 +4593,7 @@ function PandaIAView({
   const [inputText, setInputText] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const [smartChips, setSmartChips] = useState<string[]>(() => getContextualChips(chatWeek, profile.role));
+  const [smartChips, setSmartChips] = useState<string[]>(chipsNow);
   const [isUltrasoundModalOpen, setIsUltrasoundModalOpen] = useState(false);
   const chatScrollRef = React.useRef<HTMLElement>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -4431,7 +4603,7 @@ function PandaIAView({
   const makeId = () => ++lastIdRef.current;
 
   useEffect(() => {
-    const toStore = messages.filter(m => m.kind !== "error" && m.kind !== "notice").slice(-CHAT_MAX_STORED);
+    const toStore = messages.filter(m => m.kind !== "error" && m.kind !== "notice" && m.kind !== "today").slice(-CHAT_MAX_STORED);
     if (toStore.length === 0 || (toStore.length === 1 && toStore[0].id === 1)) {
       try { window.localStorage.removeItem(storageKey); } catch { /* sin almacenamiento */ }
       return;
@@ -4462,18 +4634,20 @@ function PandaIAView({
 
   // Actualizar chips cuando cambia el perfil o semana
   useEffect(() => {
-    setSmartChips(getContextualChips(chatWeek, profile.role));
-  }, [chatWeek, profile.role]);
+    setSmartChips(chipsNow());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chipsNow solo depende de lo de abajo
+  }, [chatWeek, profile.role, babyDay]);
 
   // Sincronizar mensaje de bienvenida automáticamente con la semana y rol elegidos
   useEffect(() => {
     setMessages(prev => {
       if (prev.length === 1 && prev[0].id === 1) {
-        return [{ id: 1, sender: "ai", text: getWelcomeText(chatWeek, profile.role, profile.name) }];
+        return [{ id: 1, sender: "ai", text: welcomeText() }];
       }
       return prev;
     });
-  }, [chatWeek, profile.role, profile.name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- welcomeText solo depende de lo de abajo
+  }, [chatWeek, profile.role, profile.name, babyDay]);
 
   // Si se envió una consulta desde otra pantalla (ej. modal de preparación)
   useEffect(() => {
@@ -4509,7 +4683,7 @@ function PandaIAView({
     if (previous.length <= 1) return;
     urgencyAnchorRef.current = null;
     setMessages([welcomeMessage()]);
-    setSmartChips(getContextualChips(chatWeek, profile.role));
+    setSmartChips(chipsNow());
     showToast("Conversación reiniciada", () => {
       urgencyAnchorRef.current = null;
       setMessages(previous.map(m => (m.kind === "urgency" ? { ...m, restored: true } : m)));
@@ -4536,7 +4710,8 @@ function PandaIAView({
   // Solo turnos de conversación: sin tarjetas de urgencia ni avisos de error.
   const toHistory = (list: ChatMessage[]) =>
     list
-      .filter(m => !m.kind && m.text)
+      // El saludo lleva el nombre del bebé, y su nombre no se le manda al modelo.
+      .filter(m => !m.kind && m.text && !(baby && m.id === 1))
       .slice(-6)
       .map(m => ({ sender: m.sender, text: m.text }));
 
@@ -4546,7 +4721,9 @@ function PandaIAView({
     // Detector local antes de la red: si hay señal de alarma que parece estar ocurriendo, la
     // tarjeta de llamada aparece ya, aunque PandaIA tarde o no responda. Las sugerencias de la
     // propia app (chips, ecografías) son preguntas educativas: no pasan por el detector.
-    const alarm = source === "suggestion" ? null : detectAlarm(text, ruleWeek);
+    const care = baby && source !== "suggestion" ? detectCareAlarm(text, { ageDays: baby.age.days, isMom, babyName: baby.profile.name }) : null;
+    const alarm = source === "suggestion" ? null : care ? { urgent: care.urgent, matches: [...care.baby, ...care.mom], confidence: care.confidence } : detectAlarm(text, ruleWeek);
+    const about: "bebe" | "mama" = care && care.baby.length === 0 && care.mom.length > 0 ? "mama" : "bebe";
     const highAlarm = !!alarm && alarm.urgent && alarm.confidence === "high";
     const lowAlarm = !!alarm && alarm.urgent && alarm.confidence === "low";
     let urgencyShown = highAlarm;
@@ -4567,11 +4744,14 @@ function PandaIAView({
       urgencyAnchorRef.current = null;
       if (highAlarm && alarm) {
         const urgencyId = makeId();
-        added.push({ id: urgencyId, sender: "ai", kind: "urgency", text: "", matches: alarm.matches });
+        added.push({ id: urgencyId, sender: "ai", kind: "urgency", text: "", matches: alarm.matches, ...(care ? { about, ...(care.aid ? { aid: care.aid } : {}) } : {}) });
         urgencyAnchorRef.current = urgencyId;
+      } else if (care && !care.urgent && care.baby.length > 0 && care.confidence === "high") {
+        added.push({ id: makeId(), sender: "ai", kind: "today", text: "", matches: care.baby, about: "bebe" });
+        setAnnouncement(`Que lo vea hoy el pediatra: ${care.baby.map((m) => m.title).join(", ")}.`);
       } else if (lowAlarm) {
-        added.push({ id: makeId(), sender: "ai", kind: "notice", text: "" });
-        setAnnouncement(profile.role === "papa"
+        added.push({ id: makeId(), sender: "ai", kind: "notice", text: "", ...(care ? { about } : {}) });
+        setAnnouncement(profile.role === "papa" || about === "bebe" && !!care
           ? "Si le está pasando ahora, no esperes: llama a emergencias o vayan a urgencias."
           : "Si te está pasando ahora, no esperes: llama a emergencias o ve a urgencias.");
       }
@@ -4599,6 +4779,8 @@ function PandaIAView({
             currentWeek: ruleWeek ?? null,
             trimester: ruleWeek === undefined ? null : ruleWeek <= 13 ? 1 : ruleWeek <= 27 ? 2 : 3,
             source: source ?? "user",
+            // Sin el nombre ni la fecha de nacimiento: solo lo que hace falta para orientar (src/lib/baby/prompt.ts).
+            ...(babyContext ? { stage: "crianza", baby: babyContext } : {}),
             userRole: profile.role,
             userName: profile.name || "",
             userProfile: profile.role === "papa" ? `Papá${profile.name ? ` (${profile.name})` : ""}` : `Mamá${profile.name ? ` (${profile.name})` : ""}`
@@ -4618,7 +4800,7 @@ function PandaIAView({
       if (data?.urgency === true && !urgencyShown) {
         const urgencyId = makeId();
         const reason = typeof data.urgencyReason === "string" ? data.urgencyReason.trim().slice(0, 160) : "";
-        setMessages(prev => [...prev, { id: urgencyId, sender: "ai", kind: "urgency", text: "", matches: [], reason }]);
+        setMessages(prev => [...prev, { id: urgencyId, sender: "ai", kind: "urgency", text: "", matches: [], reason, ...(baby ? { about: "bebe" as const } : {}) }]);
         urgencyAnchorRef.current = urgencyId;
         urgencyShown = true;
       }
@@ -4758,7 +4940,7 @@ function PandaIAView({
         <div className="min-w-0">
           <h2 className="font-display text-subtitle text-ink">PandaIA</h2>
           <p className="text-meta text-ink-muted">
-            Asistente · {profile.weekUnknown ? "Semana sin confirmar" : `Semana ${profile.week}`}
+            Asistente · {baby ? `${baby.profile.name ?? "Tu bebé"}, ${ageLabel(baby.age).toLowerCase()}` : profile.weekUnknown ? "Semana sin confirmar" : `Semana ${profile.week}`}
             {!online && <span className="font-bold text-amber-ink"> · Sin conexión</span>}
           </p>
         </div>
@@ -4795,12 +4977,16 @@ function PandaIAView({
                 reason={msg.reason}
                 live={!msg.restored}
                 role={profile.role}
+                care={msg.about ? { about: msg.about, aid: msg.aid, onOpen: onOpenCare } : undefined}
               />
             );
           }
 
           if (msg.kind === "notice") {
-            return <ChatSafetyNote key={msg.id} id={`pandaia-msg-${msg.id}`} role={profile.role} />;
+            return <ChatSafetyNote key={msg.id} id={`pandaia-msg-${msg.id}`} role={msg.about === "bebe" ? "papa" : profile.role} who={msg.about === "bebe" ? "ped" : "ob"} />;
+          }
+          if (msg.kind === "today") {
+            return <ChatTodayNote key={msg.id} id={`pandaia-msg-${msg.id}`} matches={msg.matches ?? []} onOpen={() => onOpenCare({ person: "bebe" })} />;
           }
 
           if (msg.kind === "error") {
@@ -5012,7 +5198,7 @@ function PandaIAView({
         <div className="p-2.5 lg:px-8">
           {/* El contenedor es el campo visible: borde ≥3:1 y anillo de tinta al escribir (el textarea no lleva el suyo). */}
           <div className="flex items-end gap-2 rounded-3xl border border-line-control bg-surface-raised p-1.5 focus-within:border-transparent focus-within:ring-2 focus-within:ring-terracotta-ink">
-            <button
+            {!baby && <button
               type="button"
               aria-label="Preguntas sobre términos de la ecografía"
               onClick={() => setIsUltrasoundModalOpen(true)}
@@ -5020,7 +5206,7 @@ function PandaIAView({
               title="Preguntas sobre términos de la ecografía"
             >
               <Paperclip size={18} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </button>}
             <textarea
               ref={textareaRef}
               aria-label="Escribe tu pregunta para PandaIA"
@@ -5052,7 +5238,9 @@ function PandaIAView({
             </button>
           </div>
           <p id="pandaia-limits" className="mt-1.5 px-1.5 text-micro font-medium text-ink-subtle">
-            {profile.role === "papa"
+            {baby
+              ? "PandaIA orienta: no reemplaza al pediatra ni da dosis. Recibe su edad, su peso y lo que anotan, no su nombre."
+              : profile.role === "papa"
               ? "PandaIA orienta; no diagnostica ni reemplaza al obstetra."
               : "PandaIA orienta; no diagnostica ni reemplaza a tu obstetra."}
           </p>

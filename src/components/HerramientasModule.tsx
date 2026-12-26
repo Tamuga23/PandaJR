@@ -54,7 +54,10 @@ import { Z_CLASS } from "@/lib/layers";
 import { PandaStoryCard, STORY_H, STORY_W, type StoryCardModel } from "@/components/PandaStoryCard";
 import { coupleLine, countdownText, lowerFirst, measuresPhrase, sizePhrase, storyFacts, type StoryComposition, type StoryPerson } from "@/lib/story";
 import { addDays, PREGNANCY_DAYS, resolveGestationalAge, type DueDateSource, type GestationalAgeState } from "@/lib/pregnancy";
-import { TOOL_LABEL, weekTools, type ToolId } from "@/lib/tools";
+import { TOOL_LABEL, weekTools, type PregnancyToolId, type ToolId } from "@/lib/tools";
+import { BABY_TOOL_IDS, isBabyTool } from "@/lib/baby/tasks";
+import { BABY_TOOL_INFO, BabyHubIndex, BabyToolScreen, BeforeBirthGroup } from "@/components/baby/BabyTools";
+import type { BabyToolId, BabyToolProps } from "@/components/baby/types";
 import { clearJournalDraft, useJournalDraft } from "@/lib/journalDraft";
 import {
   ARTICLES, BOOKS, READINGS_CHECKED, articleWeeks, articlesOfTrimester, booksOfTrimester, readingForLabel, weekReadings,
@@ -771,9 +774,13 @@ const dialogClose = `grid h-11 w-11 shrink-0 place-items-center rounded-full bg-
 const MODAL_TOOLS = ["presupuesto", "story", "reproductor"];
 
 /** Herramientas que HerramientasView puede abrir por `openRequest`. */
-const OPENABLE_TOOLS = [
+const OPENABLE_TOOLS: readonly string[] = [
   "sos", "contracciones", "patadas", "diario", "maleta", "nombres", "parto", "modoparto", "lecturas", "presupuesto", "story", "reproductor",
+  ...BABY_TOOL_IDS,
 ];
+/** Con el bebé en casa: lo que siguen usando los dos, y lo que queda guardado del embarazo. */
+const COUPLE_TOOLS: readonly PregnancyToolId[] = ["diario", "presupuesto", "reproductor"];
+const ARCHIVE_TOOLS: readonly PregnancyToolId[] = ["nombres", "maleta", "parto", "modoparto", "contracciones", "patadas", "lecturas", "story"];
 
 // `tips`/`alarm` hablan a la mamá; `tipsPartner`/`alarmPartner` dicen lo mismo al papá.
 const COMMON_DISCOMFORTS: {
@@ -2513,7 +2520,7 @@ function useToolStatuses(profile: UserProfile | undefined, active: boolean): Par
   return out;
 }
 
-export function HerramientasView({ showToast, profile, openRequest, active = true, onRequestLink, onOpenWeekList, ga, dueDateNeedsReview }: { showToast: ShowToast, profile?: UserProfile, openRequest?: { tool: string; nonce: number; section?: string }; /** La pestaña está a la vista (el índice solo escucha datos entonces). */ active?: boolean; /** Abre la vinculación (botón de la cabecera cuando este teléfono no está vinculado). */ onRequestLink?: () => void; /** Lleva a «Lo que toca esta semana» en la Guía (la lista única; aquí no se repite). */ onOpenWeekList?: () => void; /** La edad gestacional de la app (PandaStory cuenta los días con ella). */ ga?: GestationalAgeState; /** La fecha probable compartida quedó fuera de rango. */ dueDateNeedsReview?: boolean }) {
+export function HerramientasView({ showToast, profile, openRequest, active = true, onRequestLink, onOpenWeekList, ga, dueDateNeedsReview, baby }: { /** Lo del bebé (primer año). Con ficha, «Juntos» pasa a la etapa de crianza; sin ella, solo se ofrece para leer. */ baby: Omit<BabyToolProps, "open" | "active" | "showToast">; showToast: ShowToast, profile?: UserProfile, openRequest?: { tool: string; nonce: number; section?: string }; /** La pestaña está a la vista (el índice solo escucha datos entonces). */ active?: boolean; /** Abre la vinculación (botón de la cabecera cuando este teléfono no está vinculado). */ onRequestLink?: () => void; /** Lleva a «Lo que toca esta semana» en la Guía (la lista única; aquí no se repite). */ onOpenWeekList?: () => void; /** La edad gestacional de la app (PandaStory cuenta los días con ella). */ ga?: GestationalAgeState; /** La fecha probable compartida quedó fuera de rango. */ dueDateNeedsReview?: boolean }) {
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const toolHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusedRequestRef = useRef<number | null>(null);
@@ -2590,7 +2597,8 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
   };
 
   // `desc` acompaña al nombre en la barra de la herramienta; en «Juntos» cada fila dice su estado real.
-  const tools: { id: ToolId; desc: string; icon: React.ReactNode; group: ToolGroup | "sos" }[] = [
+  const born = !!baby.baby;
+  const tools: { id: PregnancyToolId; desc: string; icon: React.ReactNode; group: ToolGroup | "sos" }[] = [
     { id: "sos", desc: "Señales de alarma y a quién llamar", icon: <HeartPulse size={20} strokeWidth={1.75} />, group: "sos" },
     { id: "nombres", desc: "Voten por separado", icon: <Users size={20} strokeWidth={1.75} />, group: "pareja" },
     { id: "presupuesto", desc: "Control de gastos", icon: <Wallet size={20} strokeWidth={1.75} />, group: "pareja" },
@@ -2605,7 +2613,7 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
     { id: "reproductor", desc: "Música para relajarte", icon: <Music size={20} strokeWidth={1.75} />, group: "calma" },
     { id: "story", desc: "Tarjeta de la semana", icon: <Camera size={20} strokeWidth={1.75} />, group: "calma" },
   ];
-  const toolById = (id: ToolId) => tools.find((t) => t.id === id)!;
+  const toolById = (id: PregnancyToolId) => tools.find((t) => t.id === id)!;
 
   // «A mano esta semana» (la semana manda): la herramienta que pide la misión de quien lee y las propias de la
   // semana. Lo que toca (misiones y tareas, con su casilla) vive en la Guía: aquí se enlaza, no se repite.
@@ -2624,9 +2632,10 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
   // Mamá a la izquierda y papá a la derecha: el papá sin pareja ve vacío el asiento de la izquierda.
   const seats: [Seat, Seat] = reader === "papa" && partnerSeat?.role !== "papa" ? [partnerSeat, mySeat] : [mySeat, partnerSeat];
   const toolsIn = (group: ToolGroup) => tools.filter((t) => t.group === group && !featured.includes(t.id));
+  const babyRowRef = (id: BabyToolId) => (el: HTMLButtonElement | null) => { tileRefs.current[id] = el; };
 
   if (activeTool) {
-    const tool = tools.find(t => t.id === activeTool);
+    const tool = isBabyTool(activeTool) ? { id: activeTool, desc: BABY_TOOL_INFO[activeTool].desc } : tools.find(t => t.id === activeTool);
     const toolLabel = tool ? TOOL_LABEL[tool.id] : "";
     return (
       <div className="flex h-full w-full flex-col bg-ground">
@@ -2675,6 +2684,7 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
             />
           )}
           {activeTool === 'reproductor' && <ReproductorView onClose={closeTool} />}
+          {isBabyTool(activeTool) && <BabyToolScreen key={activeTool} id={activeTool} {...baby} showToast={showToast} open={jumpToTool} active={active} />}
 
         </div>
       </div>
@@ -2682,6 +2692,23 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
   }
 
   const sos = toolById("sos");
+  const toolRow = (id: PregnancyToolId) => {
+    const t = toolById(id);
+    return {
+      id,
+      node: (
+        <ListRow
+          buttonRef={(el) => { tileRefs.current[id] = el; }}
+          onClick={() => openTool(id)}
+          aria-haspopup={MODAL_TOOLS.includes(id) ? "dialog" : undefined}
+          leading={t.icon}
+          title={TOOL_LABEL[id]}
+          meta={statuses[id] ?? t.desc}
+          trailing="chevron"
+        />
+      ),
+    };
+  };
   return (
     <div className="flex h-full w-full flex-col bg-ground px-[var(--gutter)] pb-24 pt-6 lg:px-8 lg:pt-10">
       {/* Cabecera: la pareja, el título y dónde vive lo que ven (SyncBadge solo dice lo que es verdad: solo en
@@ -2704,6 +2731,20 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
         )}
       </div>
 
+      {born ? (
+        <BabyHubIndex
+          baby={baby.baby}
+          age={baby.age}
+          care={baby.care}
+          month={baby.month}
+          active={active && !activeTool}
+          onOpen={openTool}
+          rowRef={babyRowRef}
+          couple={COUPLE_TOOLS.map(toolRow)}
+          archive={ARCHIVE_TOOLS.map(toolRow)}
+        />
+      ) : (
+      <>
       {/* SOS siempre arriba, a un toque (además de «Síntomas» en la cabecera). */}
       <ListGroup>
         <ListRow
@@ -2768,7 +2809,10 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
             </Section>
           );
         })}
+        <BeforeBirthGroup onOpen={openTool} rowRef={babyRowRef} onBorn={baby.onEditBaby} />
       </div>
+      </>
+      )}
     </div>
   );
 }

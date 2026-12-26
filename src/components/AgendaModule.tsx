@@ -41,6 +41,8 @@ import { Z_CLASS } from "@/lib/layers";
 import { useDiscussForEvent } from "@/lib/guiaDiscuss";
 import { useLoQueToca } from "@/lib/loQueToca";
 import { getTask, taskWindow } from "@/lib/tasks";
+import { CHECKUP_BRING, CHECKUPS } from "@/lib/baby/health";
+import { BabyAgendaSuggestions } from "@/components/baby/AgendaSuggestions";
 
 export type { UserProfile };
 
@@ -70,6 +72,8 @@ export interface AppointmentPrepInfo {
   whatToBring: string[];
   whatToAsk: string[];
   tip: string;
+  /** La cita es del bebé: las preguntas las hace cualquiera de los dos. */
+  forBaby?: boolean;
 }
 
 /** Firma del toast de page.tsx: "Deshacer" solo aparece si llega onUndo. (Sintaxis de método: acepta ambas firmas.) */
@@ -401,8 +405,43 @@ function chooseGuide(ev: { title?: unknown; type?: unknown }, weekAtEvent?: numb
   return "otro";
 }
 
+/** Citas del bebé: las del pediatra y las que agenda la app («Control del bebé: 2 meses», «Vacunas del bebé: 4 meses»). */
+const RX_BABY_VISIT = /\b(pediatra|pediatrico|pediatrica|pediatria|recien nacido)\b|\b(control|controles|consulta|cita|vacuna|vacunas) (del|de la|de mi) (bebe|bebita|nino|nina|hijo|hija)\b/;
+
+function babyVisitPrep(ev: { title?: unknown; type?: unknown }): AppointmentPrepInfo | null {
+  const t = normalize(ev.title);
+  const kind = eventKind(ev);
+  if (kind === "ecografia" || kind === "laboratorio" || !RX_BABY_VISIT.test(t)) return null;
+  const m = /\b(\d{1,2}) mes(?:es)?\b/.exec(t);
+  const month = m ? Number(m[1]) : undefined;
+  if (kind === "vacuna") {
+    return {
+      category: "Vacunas del bebé",
+      badge: "Primer año",
+      whatToBring: ["Tarjeta de vacunas: sin ella no la ponen", "Ropa fácil de quitar de las piernas", "Una toma lista: comer durante o después calma el dolor", "Pañales y una muda"],
+      whatToAsk: [
+        "¿Cuáles le ponen hoy y contra qué protegen?",
+        "¿Qué puede sentir después y por cuánto tiempo?",
+        "Si le da fiebre, ¿qué le damos y cuánto, según su peso de hoy?",
+        "¿Cuándo son las próximas?",
+      ],
+      tip: "Cárgalo tú durante la inyección, piel con piel si se puede. Deja libre la tarde: puede estar molesto y querer brazos.",
+      forBaby: true,
+    };
+  }
+  const checkup = month !== undefined ? CHECKUPS.find((c) => c.month === month) : /\bprimer control\b|\brecien nacido\b/.test(t) ? CHECKUPS[0] : undefined;
+  return {
+    category: "Control del bebé",
+    badge: "Primer año",
+    whatToBring: [...CHECKUP_BRING],
+    whatToAsk: checkup?.ask ?? ["¿Va bien de peso y de tamaño para su edad?", "¿Qué deberíamos ver que hace antes del próximo control?", "¿Hay algo que cambiar en cómo come o duerme?", "¿Con qué señales lo llevamos a urgencias?"],
+    tip: "En Juntos, «Resumen para el pediatra» junta lo que anotaron y sus preguntas. Ábranlo antes de entrar.",
+    forBaby: true,
+  };
+}
+
 export function getAppointmentPrep(ev: { title?: unknown; type?: unknown }, weekAtEvent?: number): AppointmentPrepInfo {
-  return PREP_GUIDES[chooseGuide(ev, weekAtEvent)];
+  return babyVisitPrep(ev) ?? PREP_GUIDES[chooseGuide(ev, weekAtEvent)];
 }
 
 // =====================================================================================
@@ -1115,7 +1154,7 @@ export function AppointmentPrepModal({
               <strong className="font-bold">Consejo:</strong> {prep.tip}
             </p>
           </div>
-          {profile?.role === "papa" && (
+          {profile?.role === "papa" && !prep.forBaby && (
             <p className="text-meta text-ink-muted">
               Las preguntas están escritas para que tu pareja las haga. Tú puedes llevar la lista y anotar las respuestas.
             </p>
@@ -1531,9 +1570,12 @@ type AgendaViewProps = {
   onOpenWeekList?: () => void;
   /** «Agendar» desde la Guía: abre «Nueva cita» con el estudio ya escrito, sin cambiar de pestaña. */
   ref?: Ref<AgendaHandle>;
+  /** El bebé ya nació: la cabecera dice su edad y se sugieren sus vacunas y controles (no la semana de embarazo). */
+  baby?: { birthDate: string; label: string } | null;
 };
 
-export type AgendaHandle = { openNew: (preset?: { title: string; type: AgendaEventType }) => void };
+type EventPreset = { title: string; type: AgendaEventType; rawDate?: string };
+export type AgendaHandle = { openNew: (preset?: EventPreset) => void };
 
 /** «A», «A y B», «A, B y C». */
 const joinEs = (items: string[]) =>
@@ -1554,6 +1596,7 @@ export function AgendaView({
   onRetryLoad,
   onOpenWeekList,
   ref,
+  baby,
 }: AgendaViewProps) {
   const pregnancyId = profile.pregnancyId;
   const now = useNow();
@@ -1674,9 +1717,9 @@ export function AgendaView({
     setFormOpen(true);
   };
 
-  const openNew = (preset?: { title: string; type: AgendaEventType }) =>
+  const openNew = (preset?: EventPreset) =>
     openForm(
-      preset ? { ...EMPTY_FORM, title: preset.title, type: preset.type, typeTouched: true } : EMPTY_FORM,
+      preset ? { ...EMPTY_FORM, title: preset.title, type: preset.type, typeTouched: true, ...(preset.rawDate ? { date: preset.rawDate } : {}) } : EMPTY_FORM,
       null
     );
   // La hoja va en un portal: se abre también sobre la Guía, y al guardar se vuelve a la misma fila.
@@ -1835,7 +1878,7 @@ export function AgendaView({
       <header className="px-[var(--gutter)] pt-6 lg:px-8 lg:pt-10">
         <h2 className="font-display text-title text-ink">Agenda médica</h2>
         <p className="mt-1 text-meta text-ink-muted">
-          {week === undefined
+          {baby ? baby.label : week === undefined
             ? "Semana sin confirmar"
             : `Semana ${week} · ${trimester}${weeksLeft > 0 ? ` · faltan ${weeksLeft} ${weeksLeft === 1 ? "semana" : "semanas"}` : ""}`}
         </p>
@@ -1909,7 +1952,10 @@ export function AgendaView({
 
         {/* «Lo que toca esta semana» vive en la Guía, con su casilla, su dueño y «Agendar» (una sola lista): la
             Agenda lleva a ella y nombra lo que queda por agendar, sin repetirlo. */}
-        {!loading && !loadError && cw !== undefined && onOpenWeekList && (
+        {baby && !loading && !loadError && (
+          <BabyAgendaSuggestions birthDate={baby.birthDate} titles={upcoming.map((d) => cleanStr(d.ev.title))} onNew={openNew} />
+        )}
+        {!baby && !loading && !loadError && cw !== undefined && onOpenWeekList && (
           <ListGroup edges>
             <ListRow
               leading={<ListChecks size={20} strokeWidth={1.75} />}
@@ -1924,7 +1970,7 @@ export function AgendaView({
         {/* Sugerencias según la semana (no mientras la agenda compartida no ha cargado:
             ofrecería agendar algo que quizá ya está agendado). Solo las citas que no son tareas de la Guía:
             el tamizaje del primer trimestre y el control semanal desde la 36. */}
-        {loading || loadError ? null : cw === undefined ? (
+        {baby || loading || loadError ? null : cw === undefined ? (
           <p className="text-meta text-ink-muted">
             {/* Semana confirmada pero menor de 4: pedir que la confirme sería un callejón sin salida. */}
             {!profile.weekUnknown && typeof profile.week === "number" && profile.week >= 1 && profile.week < 4
@@ -2249,7 +2295,7 @@ function EventRow({
   const typeMeta = shownKind ? TYPE_META[shownKind] : null;
   // El tipo no se repite si ya es el título ("Control prenatal · Control prenatal") ni se muestra "Otro".
   const typeLabel =
-    typeMeta && shownKind !== "otro" && normalize(typeMeta.label) !== normalize(title) ? typeMeta.label : null;
+    typeMeta && shownKind !== "otro" && normalize(typeMeta.label) !== normalize(title) && !RX_BABY_VISIT.test(normalize(title)) ? typeMeta.label : null;
   const featured = variant === "featured";
   const muted = variant === "past";
   const countdown = !muted && date ? countdownLabel(date, now) : null;

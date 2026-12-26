@@ -3,7 +3,10 @@
  * Puro (sin React ni Firebase): lo usan la Guía (botón bajo la misión) y el índice de «Juntos».
  */
 
-export type ToolId =
+import type { BabyToolId } from "./baby/tasks";
+
+/** Herramientas del embarazo (las del bebé, BabyToolId, se suman en ToolId). */
+export type PregnancyToolId =
   | "sos"
   | "contracciones"
   | "patadas"
@@ -17,11 +20,13 @@ export type ToolId =
   | "reproductor"
   | "story";
 
+export type ToolId = PregnancyToolId | BabyToolId;
+
 /**
  * Destino de un enlace desde la Guía: una herramienta, la pestaña Agenda o la «Guía del acompañante»
  * (dentro del modo parto, con el cronómetro: abre directamente en esa sección).
  */
-export type GuiaLinkTarget = ToolId | "agenda" | "acompanante";
+export type GuiaLinkTarget = PregnancyToolId | "agenda" | "acompanante";
 
 export const TOOL_LABEL: Record<ToolId, string> = {
   sos: "SOS Síntomas",
@@ -36,6 +41,24 @@ export const TOOL_LABEL: Record<ToolId, string> = {
   diario: "Diario",
   reproductor: "Panda Audio",
   story: "PandaStory",
+  "b-registro": "Registro",
+  "b-vacunas": "Vacunas",
+  "b-controles": "Controles",
+  "b-crecimiento": "Crecimiento",
+  "b-desarrollo": "Desarrollo",
+  "b-sueno": "Sueño",
+  "b-comer": "Comer",
+  "b-higiene": "Higiene y cuidado",
+  "b-insumos": "Insumos",
+  "b-auxilios": "Primeros auxilios",
+  "b-seguridad": "Seguridad",
+  "b-ustedes": "Ustedes dos",
+  "b-juegos": "Juegos",
+  "b-medicinas": "Medicinas",
+  "b-llanto": "Llanto",
+  "b-resumen": "Resumen para el pediatra",
+  "b-sintomas": "Síntomas",
+  "b-ano": "El primer año",
 };
 
 /** Texto del botón que abre cada destino desde la misión («Abrir el Presupuesto»…). */
@@ -97,8 +120,8 @@ export function laborTarget(target: GuiaLinkTarget | null, week: number | undefi
  * luego, según la semana: los nombres y el presupuesto al principio, patadas desde la 28, maleta y plan
  * de parto de la 32 a la 35, el modo parto desde la 36. Sin semana conocida: lo que se usa en pareja.
  */
-export function weekTools(week: number | undefined, missionText?: string | null): ToolId[] {
-  const base: ToolId[] =
+export function weekTools(week: number | undefined, missionText?: string | null): PregnancyToolId[] {
+  const base: PregnancyToolId[] =
     week === undefined
       ? ["nombres", "presupuesto", "diario"]
       : week >= 36
@@ -112,10 +135,10 @@ export function weekTools(week: number | undefined, missionText?: string | null)
               : ["nombres", "presupuesto", "diario"];
   // La guía del acompañante vive en el modo parto (con el cronómetro); antes de la 36, el contador basta.
   const fromMission = laborTarget(missionLink(missionText), week);
-  const missionTool: ToolId | null =
+  const missionTool: PregnancyToolId | null =
     fromMission === "acompanante" ? "modoparto" : fromMission && fromMission !== "agenda" && fromMission !== "sos" ? fromMission : null;
   // Desde la 36 el modo parto va siempre primero; la herramienta que pide la misión, justo después.
-  const first: ToolId[] =
+  const first: PregnancyToolId[] =
     week !== undefined && week >= 36
       ? ["modoparto", ...(missionTool && missionTool !== "modoparto" ? [missionTool] : [])]
       : missionTool

@@ -15,11 +15,13 @@ type FormValues = {
   hospitalAddress: string;
   emergencyNumber: string;
   crisisLine: string;
+  pedName: string;
+  pedPhone: string;
 };
 
-type PhoneField = "obPhone" | "emergencyNumber" | "crisisLine";
+type PhoneField = "obPhone" | "pedPhone" | "emergencyNumber" | "crisisLine";
 
-const MIN_DIGITS: Record<PhoneField, number> = { obPhone: 7, emergencyNumber: 3, crisisLine: 3 };
+const MIN_DIGITS: Record<PhoneField, number> = { obPhone: 7, pedPhone: 7, emergencyNumber: 3, crisisLine: 3 };
 
 /** Algunas líneas de crisis se marcan con * (Chile *4141, Uruguay *0767). */
 function phoneProblem(value: string, minDigits: number, allowStar = false): string | null {
@@ -64,6 +66,8 @@ export function CareTeamForm({ onSaved, onCancel }: { onSaved?: () => void; onCa
     hospitalAddress: `${uid}-address`,
     emergencyNumber: `${uid}-emergency`,
     crisisLine: `${uid}-crisis`,
+    pedName: `${uid}-ped-name`,
+    pedPhone: `${uid}-ped-phone`,
   };
 
   // Número de emergencias: con detección confiable se prellena; si no, queda vacío con el
@@ -85,15 +89,19 @@ export function CareTeamForm({ onSaved, onCancel }: { onSaved?: () => void; onCa
     hospitalAddress: careTeam.hospitalAddress ?? "",
     emergencyNumber: initialEmergency,
     crisisLine: initialCrisis,
+    pedName: careTeam.pedName ?? "",
+    pedPhone: careTeam.pedPhone ?? "",
   }));
   const [touched, setTouched] = useState<Partial<Record<PhoneField, boolean>>>({});
   const [savedOk, setSavedOk] = useState(false);
   const obPhoneRef = useRef<HTMLInputElement>(null);
   const emergencyRef = useRef<HTMLInputElement>(null);
   const crisisRef = useRef<HTMLInputElement>(null);
+  const pedPhoneRef = useRef<HTMLInputElement>(null);
 
   const errors: Record<PhoneField, string | null> = {
     obPhone: phoneProblem(values.obPhone, MIN_DIGITS.obPhone),
+    pedPhone: phoneProblem(values.pedPhone, MIN_DIGITS.pedPhone),
     emergencyNumber: phoneProblem(values.emergencyNumber, MIN_DIGITS.emergencyNumber),
     crisisLine: phoneProblem(values.crisisLine, MIN_DIGITS.crisisLine, true),
   };
@@ -107,9 +115,13 @@ export function CareTeamForm({ onSaved, onCancel }: { onSaved?: () => void; onCa
 
   const submit = async () => {
     if (saving) return;
-    setTouched({ obPhone: true, emergencyNumber: true, crisisLine: true });
+    setTouched({ obPhone: true, pedPhone: true, emergencyNumber: true, crisisLine: true });
     if (errors.obPhone) {
       obPhoneRef.current?.focus();
+      return;
+    }
+    if (errors.pedPhone) {
+      pedPhoneRef.current?.focus();
       return;
     }
     if (errors.emergencyNumber) {
@@ -143,6 +155,7 @@ export function CareTeamForm({ onSaved, onCancel }: { onSaved?: () => void; onCa
   };
 
   const obPhoneError = showError("obPhone");
+  const pedPhoneError = showError("pedPhone");
   const emergencyError = showError("emergencyNumber");
   const crisisError = showError("crisisLine");
   const place = defaults.countryName && defaults.country !== "OTHER" ? defaults.countryName : null;
@@ -215,6 +228,50 @@ export function CareTeamForm({ onSaved, onCancel }: { onSaved?: () => void; onCa
             <p id={`${ids.obPhone}-error`} className={errorClass}>
               <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               {obPhoneError}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <div>
+          <label htmlFor={ids.pedName} className={labelClass}>Pediatra del bebé</label>
+          <input
+            id={ids.pedName}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="words"
+            maxLength={200}
+            placeholder="Ej. Dr. Luis Rivas"
+            value={values.pedName}
+            onChange={update("pedName")}
+            disabled={saving}
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label htmlFor={ids.pedPhone} className={labelClass}>Teléfono del pediatra</label>
+          <input
+            ref={pedPhoneRef}
+            id={ids.pedPhone}
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            maxLength={40}
+            placeholder="Ej. 8888 1234"
+            value={values.pedPhone}
+            onChange={update("pedPhone")}
+            onBlur={markTouched("pedPhone")}
+            disabled={saving}
+            aria-invalid={pedPhoneError ? true : undefined}
+            aria-describedby={`${ids.pedPhone}-help${pedPhoneError ? ` ${ids.pedPhone}-error` : ""}`}
+            className={`${inputClass} tabular-nums`}
+          />
+          <p id={`${ids.pedPhone}-help`} className={helpClass}>Conviene elegirlo antes de que nazca: el primer control es entre los 3 y los 7 días.</p>
+          {pedPhoneError && (
+            <p id={`${ids.pedPhone}-error`} className={errorClass}>
+              <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              {pedPhoneError}
             </p>
           )}
         </div>

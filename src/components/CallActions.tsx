@@ -132,6 +132,33 @@ export function EmergencyCallLink({
   );
 }
 
+/** Solo «Llamar al pediatra» (o agregar su teléfono), para cuando toca llamar hoy pero no es una emergencia. */
+export function PediatricianCallLink({ className }: { className?: string }) {
+  const { careTeam } = useCareTeam();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const phone = careTeam.pedPhone?.trim();
+  const name = careTeam.pedName?.trim();
+  const inner = (label: string, detail: string) => (
+    <>
+      <span className={`${iconWell} ${startIconNarrow} h-10 w-10 bg-sage-wash text-sage-ink`}>{phone ? <Phone size={20} aria-hidden="true" /> : <UserPen size={20} aria-hidden="true" />}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block ${wrapText} text-body font-bold leading-tight`}>{label}</span>
+        <span className={`${subText} tabular-nums`}>{detail}</span>
+      </span>
+    </>
+  );
+  return (
+    <div className={className}>
+      {phone ? (
+        <a href={telHref(phone)} className={`${baseAction} @container ${secondaryAction} min-h-[56px] py-2.5`}>{inner(name ? `Llamar a ${name}` : "Llamar al pediatra", phone)}</a>
+      ) : (
+        <button type="button" onClick={() => setSheetOpen(true)} aria-haspopup="dialog" className={`${baseAction} @container ${secondaryAction} min-h-[56px] py-2.5`}>{inner("Agregar el teléfono del pediatra", "Para llamarle con un toque")}</button>
+      )}
+      <CareTeamSheet open={sheetOpen} onClose={() => setSheetOpen(false)} />
+    </div>
+  );
+}
+
 /**
  * Acciones de llamada para la ruta de urgencia: emergencias, obstetra y hospital.
  * Emergencias es siempre la acción visualmente más fuerte.
@@ -141,14 +168,17 @@ export function EmergencyCallLink({
  * Sin teléfono del obstetra, la primera acción siempre es una llamada (emergencias),
  * nunca una búsqueda en el mapa.
  * `showEmergency={false}` omite emergencias cuando la pantalla ya lo muestra aparte.
+ * `who="ped"`: cuando se trata del bebé, a quien se llama es al pediatra (no al obstetra).
  */
 export function CallActions({
   context = "sos",
   className,
   showEmergency = true,
   crisis = false,
+  who = "ob",
 }: {
   context?: CallContext;
+  who?: "ob" | "ped";
   className?: string;
   showEmergency?: boolean;
   /** Salud mental (autolesión o suicidio): añade la línea de crisis del país justo debajo de Emergencias. */
@@ -165,8 +195,10 @@ export function CallActions({
   const whose = usePandaStore((s) => s.profile.role) === "papa" ? "su" : "tu";
 
   const compact = context === "chat";
-  const obPhone = careTeam.obPhone?.trim();
-  const obName = careTeam.obName?.trim();
+  const isPed = who === "ped";
+  const obPhone = (isPed ? careTeam.pedPhone : careTeam.obPhone)?.trim();
+  const obName = (isPed ? careTeam.pedName : careTeam.obName)?.trim();
+  const doctor = isPed ? "al pediatra" : `a ${whose} obstetra`;
   const maps = hospitalMapsUrl(careTeam);
   const needsEmergencyConfirm = showEmergency && !careTeam.emergencyNumber && !emergency.confident;
 
@@ -233,7 +265,7 @@ export function CallActions({
             </span>
             <span className="min-w-0 flex-1">
               <span className={`block ${wrapText} text-body font-bold leading-tight`}>
-                {obName ? `Llamar a ${obName}` : `Llamar a ${whose} obstetra`}
+                {obName ? `Llamar a ${obName}` : `Llamar ${doctor}`}
               </span>
               <span className={`${subText} tabular-nums`}>{obPhone}</span>
             </span>
@@ -279,7 +311,7 @@ export function CallActions({
               <UserPen size={iconSize} aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className={`block ${wrapText} text-body font-bold leading-tight`}>Agregar el teléfono de {whose} obstetra</span>
+              <span className={`block ${wrapText} text-body font-bold leading-tight`}>Agregar el teléfono {isPed ? "del pediatra" : `de ${whose} obstetra`}</span>
               {!compact && <span className={subText}>Para llamarle con un toque</span>}
             </span>
           </button>
@@ -309,7 +341,7 @@ export function CallActions({
       </button>
 
       <p role="status" className="sr-only">
-        {savedCount > 0 ? (obPhone ? `Equipo de salud guardado. Ya puedes llamar a ${whose} obstetra.` : "Equipo de salud guardado.") : ""}
+        {savedCount > 0 ? (obPhone ? `Equipo de salud guardado. Ya puedes llamar ${doctor}.` : "Equipo de salud guardado.") : ""}
       </p>
 
       <CareTeamSheet open={sheetOpen} onClose={() => setSheetOpen(false)} onSaved={() => setSavedCount((n) => n + 1)} />

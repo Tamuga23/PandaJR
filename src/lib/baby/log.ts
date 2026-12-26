@@ -21,6 +21,8 @@ export type LogEntry = {
   end?: number | null;
   method?: FeedMethod;
   side?: Side;
+  /** Pecho de los dos lados: con cuál terminó (la siguiente toma empieza por ese). */
+  lastSide?: "izq" | "der";
   ml?: number;
   milk?: Milk;
   food?: string;
@@ -63,6 +65,17 @@ export function running(entries: readonly LogEntry[], kind: "sleep" | "feed"): L
 
 export function lastOf(entries: readonly LogEntry[], kind: LogKind, test: (e: LogEntry) => boolean = () => true): LogEntry | null {
   return entries.filter((e) => e.kind === kind && test(e)).sort(newestFirst)[0] ?? null;
+}
+
+/**
+ * Con qué pecho conviene empezar: el contrario al de la última toma o, si dio los dos, el último (fue el que menos
+ * vació). null si no hay toma de pecho anotada.
+ */
+export function nextSide(entries: readonly LogEntry[]): "izq" | "der" | null {
+  const last = lastOf(entries, "feed", (e) => e.method === "pecho" && e.end !== null && !!e.side);
+  if (!last) return null;
+  if (last.side === "ambos") return last.lastSide ?? null;
+  return last.side === "izq" ? "der" : "izq";
 }
 
 /** Tomas de leche (los sólidos se cuentan aparte). */
@@ -237,6 +250,7 @@ export function sanitizeEntry(id: string, raw: unknown): LogEntry | null {
     end,
     method: oneOf(r.method, ["pecho", "biberon", "solido"] as const),
     side: oneOf(r.side, ["izq", "der", "ambos"] as const),
+    lastSide: oneOf(r.lastSide, ["izq", "der"] as const),
     ml: num(r.ml, 1, 1000),
     milk: oneOf(r.milk, ["materna", "formula"] as const),
     food: str(r.food, 120),
