@@ -1,6 +1,6 @@
 // Vacunas y controles del primer año. El esquema es el de Nicaragua (MINSA); para otro país la app no inventa
 // uno: se anotan las que le pongan. Puro: sin React ni Firebase.
-import { DAY_MS, dayKey, daysFrom, parseDay, plusDays, plusMonths } from "./age";
+import { DAY_MS, daysFrom, parseDay, plusDays, plusMonths } from "./age";
 import type { SourceId } from "./sources";
 
 // --- Vacunas ------------------------------------------------------------------------------------------
@@ -37,7 +37,7 @@ export const NI_VACCINES: readonly VaccineDose[] = [
   { id: "neumo-3", name: "Neumococo", against: "Neumonía, meningitis y otras infecciones", month: 6, dose: "3.ª de 3", route: "inyección" },
   { id: "srp-1", name: "Triple viral (SRP o MMR)", against: "Sarampión, rubéola y paperas", month: 12, dose: "1.ª de 2", route: "inyección", note: "Puede dar fiebre o un sarpullido leve entre 1 y 2 semanas después." },
   { id: "srp-2", name: "Triple viral (SRP o MMR)", against: "Sarampión, rubéola y paperas", month: 18, dose: "2.ª de 2", route: "inyección" },
-  { id: "dpt-r1", name: "DPT (refuerzo)", against: "Difteria, tos ferina y tétanos", month: 18, dose: "Refuerzo", route: "inyección" },
+  { id: "dpt-r1", name: "DPT", against: "Difteria, tos ferina y tétanos", month: 18, dose: "Refuerzo", route: "inyección" },
   { id: "opv-r1", name: "Polio oral (OPV)", against: "Poliomielitis", month: 18, dose: "Refuerzo", route: "gotas en la boca" },
 ];
 
@@ -64,7 +64,7 @@ export const AFTER_VACCINE = {
     "No le des nada para la fiebre «por si acaso». Si el pediatra indicó algo, usa la dosis que él escribió.",
   ],
   call: [
-    "Tiene menos de 3 meses y 38 °C o más: a esa edad es urgencia, aunque lo acaben de vacunar.",
+    "Tiene menos de 3 meses y 38\u00a0°C o más: a esa edad es urgencia, aunque lo acaben de vacunar.",
     "Ronchas en todo el cuerpo, hinchazón de cara o labios, o le cuesta respirar: emergencias ya.",
     "Llanto que no para por más de 3 horas, convulsión, o está muy flojo: urgencias.",
   ],
@@ -173,7 +173,7 @@ export const CHECKUP_BRING: readonly string[] = [
   "Dos pañales, muda de ropa y una toma lista",
   "Lo que anotaron: tomas, pañales, sueño y temperaturas (el resumen lo junta)",
   "Las medicinas o gotas que toma, con su frasco",
-  "Sus preguntas",
+  "Sus preguntas anotadas",
 ];
 
 export type CheckupWindow = { from: Date; to: Date };
@@ -199,4 +199,3 @@ export function daysTo(date: Date, today: Date): number {
   return Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / DAY_MS);
 }
 
-export const toDay = dayKey;

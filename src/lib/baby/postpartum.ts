@@ -33,8 +33,8 @@ export const MOM_SIGNS: readonly MomSign[] = [
   },
   {
     id: "pp-fiebre",
-    ella: { title: "Fiebre de 38 °C o más", detail: "Puede ser una infección de la herida, del útero o del pecho." },
-    el: { title: "Fiebre de 38 °C o más", detail: "Puede ser una infección de la herida, del útero o del pecho." },
+    ella: { title: "Fiebre de 38\u00a0°C o más", detail: "Puede ser una infección de la herida, del útero o del pecho." },
+    el: { title: "Fiebre de 38\u00a0°C o más", detail: "Puede ser una infección de la herida, del útero o del pecho." },
     keywords: reuse("fiebre"),
   },
   {

@@ -661,7 +661,8 @@ export function telHref(phone: string): string {
   return "tel:" + plus + trimmed.replace(/\D/g, "");
 }
 
-export function hospitalMapsUrl(ct?: CareTeam): { url: string; label: string; personalized: boolean } {
+/** `forBaby`: sin hospital guardado, busca uno con urgencias de niños en lugar de una maternidad. */
+export function hospitalMapsUrl(ct?: CareTeam, forBaby = false): { url: string; label: string; personalized: boolean } {
   const name = ct?.hospitalName?.trim();
   const address = ct?.hospitalAddress?.trim();
   if (name || address) {
@@ -673,8 +674,8 @@ export function hospitalMapsUrl(ct?: CareTeam): { url: string; label: string; pe
     };
   }
   return {
-    url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("hospital con maternidad cerca de mí")}`,
-    label: "Buscar maternidad cercana",
+    url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(forBaby ? "hospital con urgencias pediátricas cerca de mí" : "hospital con maternidad cerca de mí")}`,
+    label: forBaby ? "Buscar hospital con pediatría" : "Buscar maternidad cercana",
     personalized: false,
   };
 }

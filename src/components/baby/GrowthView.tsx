@@ -126,7 +126,7 @@ function noteFor(metric: GrowthMetric, baby: BabyProfile, list: readonly Measure
 
 const W = 360;
 const H = 250;
-const PAD = { left: 30, right: 34, top: 10, bottom: 26 };
+const PAD = { left: 30, right: 44, top: 26, bottom: 26 };
 
 /**
  * Una sola serie (el bebé, en sage) sobre las curvas de la OMS en neutro, rotuladas en su extremo. Tocar un punto lo
@@ -148,7 +148,8 @@ export function GrowthChart({ metric, sex, points, ageDays, selected, onSelect }
   const band = `${path(curves[0].pts)}L${[...curves[4].pts].reverse().map(([d, v]) => `${x(d).toFixed(1)} ${y(v).toFixed(1)}`).join("L")}Z`;
   const ticksY = Array.from({ length: Math.round((y1 - y0) / step) + 1 }, (_, i) => y0 + i * step);
   const monthStep = maxDays <= 183 ? 1 : maxDays <= 365 ? 2 : 4;
-  const ticksX = Array.from({ length: Math.floor(maxDays / 30.4375 / monthStep) + 1 }, (_, i) => i * monthStep);
+  // La última marca cede su sitio a la palabra «meses».
+  const ticksX = Array.from({ length: Math.floor((maxDays * 0.94) / 30.4375 / monthStep) + 1 }, (_, i) => i * monthStep);
   const line = inside.map((p) => [p.days, p.value] as const);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 w-full touch-manipulation" role="group" aria-label={`Curva de ${METRIC_LABEL[metric].toLowerCase()} por edad, con ${inside.length} ${inside.length === 1 ? "medida" : "medidas"}`}>
@@ -160,8 +161,8 @@ export function GrowthChart({ metric, sex, points, ageDays, selected, onSelect }
         </g>
       ))}
       {ticksX.map((m) => <text key={m} x={x(m * 30.4375)} y={H - 8} textAnchor="middle" fontSize={12} fill="var(--ink-subtle)">{m}</text>)}
-      <text x={W - 2} y={H - 8} textAnchor="end" fontSize={12} fill="var(--ink-subtle)">meses</text>
-      <text x={2} y={PAD.top + 2} fontSize={12} fill="var(--ink-subtle)">{METRIC_UNIT[metric]}</text>
+      <text x={W} y={H - 8} textAnchor="end" fontSize={12} fill="var(--ink-subtle)">meses</text>
+      <text x={PAD.left - 6} y={11} textAnchor="end" fontSize={12} fill="var(--ink-subtle)">{METRIC_UNIT[metric]}</text>
       {curves.map((c) => (
         <g key={c.p}>
           <path d={path(c.pts)} fill="none" stroke="var(--line-control)" strokeWidth={c.p === 50 ? 1.5 : 1} />

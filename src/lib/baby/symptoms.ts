@@ -31,6 +31,10 @@ export type SymptomGuide = {
   red: readonly Sign[];
   today: readonly Sign[];
   home: readonly string[];
+  /** Los más pequeños se cuidan de otra forma: antes de `to` meses, esto en lugar de `home`. */
+  young?: { to: number; home: readonly string[] };
+  /** Lo que ya se sabe por su edad, sin que marquen nada. En días de vida, los dos incluidos. */
+  byAge?: readonly { fromDay?: number; toDay?: number; level: "red" | "today"; why: string }[];
   avoid?: readonly string[];
   src: readonly SourceId[];
 };
@@ -43,8 +47,8 @@ export const DANGER_SIGNS: readonly Sign[] = [
   sign("no-come", "No quiere comer, o mama mucho menos de lo normal", 0, 3),
   sign("no-bebe", "No puede mamar ni beber, o vomita todo lo que toma", 3),
   sign("dormido", "Cuesta despertarlo, está flojo como trapo o llora muy débil"),
-  sign("fiebre-rn", "38 °C o más (en la axila, más de 37.5 °C), o menos de 36 °C", 0, 2),
-  sign("fiebre-3m", "38 °C o más, aunque se vea bien", 2, 3),
+  sign("fiebre-rn", "38\u00a0°C o más (en la axila, más de 37.5\u00a0°C), o menos de 36\u00a0°C", 0, 2),
+  sign("fiebre-3m", "38\u00a0°C o más, aunque se vea bien", 2, 3),
   sign("respira", "Respira muy rápido, se le hunden las costillas, abre la nariz o se queja al respirar"),
   sign("color", "Labios, lengua o cara morados o grises, o está muy pálido"),
   sign("convulsion", "Convulsión, o temblores que no paran al sujetarle el brazo o la pierna"),
@@ -73,12 +77,12 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
   {
     id: "fiebre",
     title: "Fiebre",
-    lead: "Es fiebre desde 38 °C. Tómala con termómetro digital: la mano no sirve. En la axila marca menos, así que suma cuidado desde 37.2 °C.",
+    lead: "Es fiebre desde 38\u00a0°C. Tómala con termómetro digital: la mano no sirve. En la axila marca menos, así que suma cuidado desde 37.2\u00a0°C.",
     red: [
-      sign("f-3m", "Tiene menos de 3 meses y 38 °C o más", 0, 3),
-      sign("f-axila", "Más de 37.5 °C en la axila", 0, 2),
-      sign("f-baja", "Menos de 36 °C aunque lo abrigues piel con piel", 0, 3),
-      sign("f-40", "40 °C o más"),
+      sign("f-3m", "Tiene menos de 3 meses y 38\u00a0°C o más", 0, 3),
+      sign("f-axila", "Más de 37.5\u00a0°C en la axila", 0, 2),
+      sign("f-baja", "Menos de 36\u00a0°C aunque lo abrigues piel con piel", 0, 3),
+      sign("f-40", "40\u00a0°C o más"),
       sign("f-convulsion", "Convulsionó"),
       sign("f-decaido", "Está muy decaído, cuesta despertarlo o no deja de llorar"),
       sign("f-cuello", "Mollera abultada, o llora al moverle el cuello"),
@@ -86,8 +90,8 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("f-respira", "Le cuesta respirar"),
     ],
     today: [
-      sign("f-383", "Tiene de 3 a 6 meses y 38.3 °C o más", 3, 6),
-      sign("f-394", "39.4 °C o más", 6),
+      sign("f-383", "Tiene de 3 a 6 meses y 38.3\u00a0°C o más", 3, 6),
+      sign("f-394", "39.4\u00a0°C o más", 6),
       sign("f-24h", "Lleva más de 24 horas con fiebre", 3),
       sign("f-oido", "Se jala la oreja, le duele al orinar o la orina huele muy fuerte", 3),
       sign("f-come", "Come o moja menos de lo normal", 3),
@@ -100,6 +104,14 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       "Si el pediatra ya les indicó algo para la fiebre, usen la dosis que él escribió para su peso.",
       "Si suena a dengue, nada de ibuprofeno ni aspirina, y ojo cuando baja la fiebre: ahí es cuando se puede complicar.",
     ],
+    young: {
+      to: 3,
+      home: [
+        "Con 38\u00a0°C o más, o más de 37.5\u00a0°C en la axila, no se cuida en casa: ve a urgencias aunque se vea bien.",
+        "Si marcó entre 37.2 y 37.5\u00a0°C en la axila: quítale una capa de ropa, espera 15 minutos y repite.",
+        "Pecho o biberón más seguido. Si come mal o cuesta despertarlo, no esperes al termómetro.",
+      ],
+    },
     avoid: [
       "Aspirina: nunca en niños.",
       "Baños con agua fría o alcohol en la piel.",
@@ -134,15 +146,15 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
     red: [
       sign("t-respira", "Le cuesta respirar o respira muy rápido"),
       sign("t-color", "Se pone morado al toser, o tose hasta quedarse sin aire"),
-      sign("t-3m", "Menos de 3 meses y 38 °C o más", 0, 3),
+      sign("t-3m", "Menos de 3 meses y 38\u00a0°C o más", 0, 3),
       sign("t-no-come", "No puede comer, o toma menos de la mitad"),
     ],
     today: [
-      sign("t-2m", "Tiene menos de 3 meses, aunque no tenga fiebre", 0, 3),
       sign("t-10", "Lleva más de 10 días, o mejoró y volvió a empeorar"),
       sign("t-fiebre", "Fiebre que dura más de 24 horas", 3),
       sign("t-perro", "Tos ronca, como ladrido"),
     ],
+    byAge: [{ toDay: 91, level: "today", why: "Antes de los 3 meses, una gripe se consulta hoy aunque no tenga fiebre: se complica más rápido." }],
     home: ["Suero fisiológico y aspirador antes de comer y de dormir.", "Más tomas, más cortas.", "Si tienes humidificador, de vapor frío y limpio a diario. Vapor caliente, nunca: quema."],
     avoid: ["Jarabes para la tos o la gripe: no sirven y son peligrosos en menores de 6 años.", "Miel antes del año.", "Antibiótico guardado de otra vez."],
     src: ["aap", "minsa-146"],
@@ -160,7 +172,7 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("v-golpe", "Se golpeó la cabeza en los últimos 2 días"),
       sign("v-dormido", "Está muy dormido o muy irritable"),
     ],
-    today: [sign("v-24", "Lleva más de 12 horas vomitando", 1), sign("v-rn", "Tiene menos de 1 mes", 0, 1), sign("v-peso", "Regurgita mucho y no sube de peso, o llora y se arquea al comer")],
+    today: [sign("v-24", "Lleva más de 12 horas vomitando", 1), sign("v-rn", "Es vómito con fuerza y tiene menos de 1 mes", 0, 1), sign("v-peso", "Regurgita mucho y no sube de peso, o llora y se arquea al comer")],
     home: [
       "Pecho: tomas más cortas y seguidas. Fórmula: poca cantidad cada vez, bien preparada.",
       "Si vomitó, espera de 15 a 30 minutos y vuelve a ofrecer de a poquitos.",
@@ -180,10 +192,10 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("d-sangre", "Hay sangre o moco con sangre"),
       sign("d-bebe", "No puede beber, o vomita todo"),
       sign("d-pliegue", "Si le pellizcas la piel de la barriga, tarda en volver a su lugar"),
-      sign("d-rn", "Tiene menos de 2 meses", 0, 2),
+      sign("d-rn", "Es claramente diarrea y tiene menos de 2 meses", 0, 2),
     ],
     today: [
-      sign("d-6m", "Tiene menos de 6 meses", 2, 6),
+      sign("d-6m", "Es claramente diarrea y tiene menos de 6 meses", 2, 6),
       sign("d-8", "Más de 6 a 8 popós aguados en un día"),
       sign("d-fiebre", "También tiene fiebre"),
       sign("d-7", "Lleva varios días y no mejora"),
@@ -206,8 +218,9 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("e-rn", "No hizo popó en sus primeras 48 horas de vida", 0, 1),
       sign("e-vomito", "Vomita y tiene la barriga hinchada y dura"),
       sign("e-flojo", "Está flojo, succiona débil o se le caen los párpados: puede ser botulismo"),
+      sign("e-sangre-rn", "Hay sangre en el popó", 0, 2),
     ],
-    today: [sign("e-duro", "Popó en bolitas duras, o llora de dolor al hacer"), sign("e-sangre", "Hay unas gotas de sangre roja por fuera del popó"), sign("e-1m", "Tiene menos de 1 mes y hace menos de una vez al día", 0, 1)],
+    today: [sign("e-duro", "Popó en bolitas duras, o llora de dolor al hacer"), sign("e-sangre", "Hay unas gotas de sangre roja por fuera del popó", 2), sign("e-1m", "Tiene menos de 1 mes y hace menos de una vez al día", 0, 1)],
     home: ["Bicicleta con las piernas y masaje en la barriga, varias veces al día.", "Revisa que la fórmula lleve la cantidad exacta de agua.", "Si ya come: papaya, ciruela, mango, frijoles y agua en vaso."],
     avoid: ["Laxantes, supositorios, enemas, termómetro para estimular o aceites sin que lo indique el pediatra.", "Agua o jugo antes de los 6 meses.", "Miel."],
     src: ["aap"],
@@ -233,7 +246,7 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
     lead: "Primero revisa hambre, pañal, calor, gases, sueño, y que no tenga un pelo enredado en un dedo o en el pene.",
     red: [
       sign("l-agudo", "El llanto es agudo o muy débil, distinto al de siempre"),
-      sign("l-3m", "Tiene menos de 3 meses y 38 °C o más", 0, 3),
+      sign("l-3m", "Tiene menos de 3 meses y 38\u00a0°C o más", 0, 3),
       sign("l-mover", "Llora más al cargarlo o al moverle un brazo o una pierna"),
       sign("l-barriga", "Barriga dura, vómito verde o sangre en el popó"),
       sign("l-ingle", "Tiene una bolita dura en la ingle o los testículos hinchados"),
@@ -256,8 +269,13 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("a-blanco", "El popó es blanco o gris, o la orina muy oscura"),
       sign("a-fiebre", "Tiene fiebre"),
     ],
-    today: [sign("a-cara", "Solo en la cara y el pecho"), sign("a-14", "Tiene más de 2 semanas y sigue amarillo")],
-    home: ["Pecho o fórmula al menos 8 a 12 veces al día: el amarillo sale en el popó.", "Que lo vean aunque sea leve: puede hacer falta un examen de sangre rápido."],
+    today: [sign("a-cara", "Solo en la cara y el pecho")],
+    byAge: [
+      { toDay: 0, level: "red", why: "Amarillo en sus primeras 24 horas de vida es urgencia." },
+      { fromDay: 1, toDay: 14, level: "today", why: "Que lo vean hoy aunque sea leve: puede hacer falta un examen de sangre rápido." },
+      { fromDay: 15, level: "today", why: "Amarillo después de las 2 semanas necesita un examen de sangre, sobre todo si el popó es claro." },
+    ],
+    home: ["Pecho o fórmula al menos 8 a 12 veces al día: el amarillo sale en el popó."],
     avoid: ["Baños de sol en lugar de consulta: no lo curan y lo queman.", "Agua o suero."],
     src: ["minsa-146", "aap"],
   },
@@ -312,7 +330,6 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
     title: "Se cayó o se golpeó la cabeza",
     lead: "Si llora enseguida, se calma en 10 minutos y sigue como siempre, casi siempre está bien.",
     red: [
-      sign("g-3m", "Tiene menos de 3 meses, aunque se vea bien", 0, 3),
       sign("g-altura", "Cayó de más de 1 metro, por las escaleras o de los brazos de alguien"),
       sign("g-desmayo", "Se desmayó, convulsionó o estuvo ido"),
       sign("g-vomita", "Vomitó 2 veces o más"),
@@ -322,7 +339,8 @@ export const SYMPTOMS: readonly SymptomGuide[] = [
       sign("g-mueve", "No mueve igual un brazo o una pierna"),
     ],
     today: [sign("g-1a", "Tiene menos de 1 año y un golpe que te dejó dudas"), sign("g-raro", "Está más irritable o come menos que siempre")],
-    home: ["Paño frío envuelto, 10 minutos.", "Puede dormir. Las primeras 24 horas revísalo cada 3 o 4: que respire bien y reaccione cuando lo tocas.", "Llámalo si aparece cualquiera de las señales de arriba."],
+    home: ["Paño frío envuelto, 10 minutos.", "Puede dormir. Las primeras 24 horas revísalo cada 3 o 4: que respire bien y reaccione cuando lo tocas.", "Ve a urgencias si aparece cualquiera de las señales de arriba."],
+    byAge: [{ toDay: 91, level: "red", why: "Antes de los 3 meses, todo golpe en la cabeza se revisa en urgencias, aunque se vea bien." }],
     src: ["aap"],
   },
   {
@@ -387,13 +405,30 @@ export function signsFor(g: SymptomGuide, month: number): { red: Sign[]; today: 
   return { red: g.red.filter(appliesAt(month)), today: g.today.filter(appliesAt(month)) };
 }
 
-/** Resultado de lo marcado. null: todavía no marcó nada ni dijo «ninguna». */
-export function triage(g: SymptomGuide, month: number, ticked: ReadonlySet<string>, none: boolean): TriageLevel | null {
-  const s = signsFor(g, month);
-  if (s.red.some((x) => ticked.has(x.id))) return "red";
-  if (s.today.some((x) => ticked.has(x.id))) return "today";
+/** Lo que ya se sabe solo por su edad (un golpe antes de los 3 meses, por ejemplo). */
+export function levelByAge(g: SymptomGuide, ageDays: number): { level: "red" | "today"; why: string } | null {
+  const hit = (g.byAge ?? []).filter((x) => ageDays >= (x.fromDay ?? 0) && ageDays <= (x.toDay ?? Number.POSITIVE_INFINITY));
+  return hit.find((x) => x.level === "red") ?? hit[0] ?? null;
+}
+
+/** Resultado de su edad y lo marcado. null: su edad no dice nada, y no marcó nada ni dijo «ninguna». */
+export function triage(g: SymptomGuide, age: { month: number; days: number }, ticked: ReadonlySet<string>, none: boolean): TriageLevel | null {
+  const s = signsFor(g, age.month);
+  const base = levelByAge(g, age.days)?.level;
+  if (base === "red" || s.red.some((x) => ticked.has(x.id))) return "red";
+  if (base === "today" || s.today.some((x) => ticked.has(x.id))) return "today";
   return none ? "home" : null;
 }
+
+/** Con una señal de urgencia marcada: lo que sí se hace mientras salen o llega la ambulancia (AIEPI, antes de referir). */
+export const WHILE_GOING: readonly string[] = [
+  "Uno maneja y el otro va atrás con él, mirando cómo respira.",
+  "Si está despierto y puede tragar, sigue dándole pecho o biberón. Si está muy dormido, se ahoga o vomita verde, nada por la boca.",
+  "Abrígalo sin exagerar. Si es recién nacido, piel con piel.",
+  "No le des medicinas por tu cuenta.",
+  "Lleva su tarjeta y el resumen de la app. Si tomó o tocó algo, lleva también el envase.",
+];
+export const homeFor = (g: SymptomGuide, month: number): readonly string[] => (g.young && month < g.young.to ? g.young.home : g.home);
 
 // --- Temperatura --------------------------------------------------------------------------------------
 
@@ -407,21 +442,21 @@ export function tempAdvice(ageDays: number, tempC: number, site: TempSite = "axi
   const months = ageDays / 30.4375;
   if (tempC < 36) {
     return months < 3
-      ? { level: "red", title: "Está muy frío", text: "Menos de 36 °C a esta edad es una señal de alarma. Ponlo piel con piel, tápale la espalda y llévalo a urgencias." }
-      : { level: "today", title: "Está frío", text: "Abrígalo, repite la toma en 15 minutos con el termómetro bien puesto y, si sigue debajo de 36 °C, llama hoy al pediatra." };
+      ? { level: "red", title: "Está muy frío", text: "Menos de 36\u00a0°C a esta edad es una señal de alarma. Ponlo piel con piel, tápale la espalda y llévalo a urgencias." }
+      : { level: "today", title: "Está frío", text: "Abrígalo, repite la toma en 15 minutos con el termómetro bien puesto y, si sigue debajo de 36\u00a0°C, llama hoy al pediatra." };
   }
-  if (tempC >= 40) return { level: "red", title: "Fiebre muy alta", text: "Con 40 °C o más, que lo vean ahora." };
+  if (tempC >= 40) return { level: "red", title: "Fiebre muy alta", text: "Con 40\u00a0°C o más, que lo vean ahora." };
   if (months < 3) {
     if (tempC >= 38 || (months < 2 && site === "axila" && tempC > 37.5)) {
       return { level: "red", title: "Fiebre antes de los 3 meses", text: "A esta edad es urgencia aunque se vea bien. No le des nada para bajarla antes de que lo vean: esconde la señal." };
     }
     if (site === "axila" && tempC >= 37.2) {
-      return { level: "today", title: "Un poco alta para la axila", text: "Quítale una capa de ropa y repite en 15 minutos. Si pasa de 37.5 °C en la axila, o llega a 38 °C en el recto, ve a urgencias. Si se queda igual, llama hoy al pediatra." };
+      return { level: "today", title: "Un poco alta para la axila", text: "Quítale una capa de ropa y repite en 15 minutos. Si pasa de 37.5\u00a0°C en la axila, o llega a 38\u00a0°C en el recto, ve a urgencias. Si se queda igual, llama hoy al pediatra." };
     }
   } else if (months < 6) {
-    if (tempC >= 38.3) return { level: "today", title: "Fiebre", text: "De 3 a 6 meses, con 38.3 °C o más, llama hoy al pediatra. Si está decaído, no come o le cuesta respirar, ve a urgencias." };
+    if (tempC >= 38.3) return { level: "today", title: "Fiebre", text: "De 3 a 6 meses, con 38.3\u00a0°C o más, llama hoy al pediatra. Si está decaído, no come o le cuesta respirar, ve a urgencias." };
   } else if (tempC >= 39.4) {
-    return { level: "today", title: "Fiebre alta", text: "Con 39.4 °C o más, llama hoy al pediatra. Si está decaído, no bebe o le cuesta respirar, ve a urgencias." };
+    return { level: "today", title: "Fiebre alta", text: "Con 39.4\u00a0°C o más, llama hoy al pediatra. Si está decaído, no bebe o le cuesta respirar, ve a urgencias." };
   }
   if (tempC >= 38) return { level: "home", title: "Fiebre", text: "Ropa ligera, líquidos seguidos y repite en 4 horas. Si pasa de 24 horas, llama al pediatra. Si lo ves mal, no esperes." };
   if (tempC < 36.5) return { level: "home", title: "Un poco baja", text: "Piel con piel o una capa más, y repite en 30 minutos." };
@@ -440,8 +475,9 @@ export function breathingAdvice(ageDays: number, perMinute: number): TempAdvice 
   if (perMinute >= limit) {
     return { level: "red", title: "Respira rápido", text: `${limit} o más por minuto a su edad es respiración rápida. Espera a que esté tranquilo y cuenta otra vez un minuto entero. Si vuelve a salir igual, o se le hunden las costillas, ve a urgencias.` };
   }
-  if (perMinute < 30 && ageDays < 61) {
-    return { level: "red", title: "Respira muy lento", text: "Menos de 30 por minuto en un menor de 2 meses es señal de alarma. Cuenta otra vez un minuto entero; si sale igual, ve a urgencias." };
+  const slow = ageDays < 61 ? 30 : 20;
+  if (perMinute < slow) {
+    return { level: "red", title: "Muy pocas", text: `Menos de ${slow} por minuto a su edad es señal de alarma. Si no se te pasó ninguna, ve a urgencias. Si dudas, cuenta otra vez un minuto entero.` };
   }
   return { level: "home", title: "Dentro de lo esperado", text: "Si lo ves esforzarse para respirar, el número no importa: ve a urgencias." };
 }

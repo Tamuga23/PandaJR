@@ -14,7 +14,12 @@ export type Supply = {
   need: SupplyNeed;
   /** Mes desde el que hace falta (0 = tenerlo antes del parto). */
   month: number;
+  /** Mes desde el que ya no: con el bebé más grande no se ofrece (salvo que ya lo tengan marcado). */
+  until?: number;
 };
+
+/** Lo que deja de hacer falta con las semanas. */
+const UNTIL: Record<string, number> = { "panales-rn": 1, "panales-1": 5, gasas: 2, "toallas-pp": 3, "ropa-int": 3, botella: 3, frio: 2, cuna: 13, mantas: 13 };
 
 export const SUPPLY_GROUPS: readonly { id: SupplyGroupId; label: string }[] = [
   { id: "dormir", label: "Dormir" },
@@ -29,7 +34,7 @@ export const SUPPLY_GROUPS: readonly { id: SupplyGroupId; label: string }[] = [
 ];
 
 const s = (group: SupplyGroupId, month: number, need: SupplyNeed, rows: readonly (readonly [string, string, string, string])[]): Supply[] =>
-  rows.map(([id, label, qty, why]) => ({ id, group, label, qty, why, need, month }));
+  rows.map(([id, label, qty, why]) => ({ id, group, label, qty, why, need, month, ...(UNTIL[id] ? { until: UNTIL[id] } : {}) }));
 
 export const SUPPLIES: readonly Supply[] = [
   ...s("dormir", 0, "must", [
@@ -140,11 +145,14 @@ export const DONT_BUY: readonly { label: string; why: string }[] = [
 
 export const SUPPLY_SRC: readonly SourceId[] = ["aap", "aap-sueno", "cdc-dengue", "minsa-146"];
 
-/** Grupos con sus insumos, los que hacen falta primero. `month` = mes de edad (0 antes de nacer). */
-export function suppliesByGroup(upToMonth = 12): { id: SupplyGroupId; label: string; items: Supply[] }[] {
+/** ¿Hace falta a esta edad? `month`: mes de vida (0 antes de nacer). */
+export const neededAt = (s: Supply, month: number) => s.month <= month && (s.until === undefined || month < s.until);
+
+/** Grupos con sus insumos, los que hacen falta primero. Lo que ya no sirve a su edad no sale, salvo que lo tengan. */
+export function suppliesByGroup(upToMonth = 12, month = 0, have: ReadonlySet<string> = new Set()): { id: SupplyGroupId; label: string; items: Supply[] }[] {
   return SUPPLY_GROUPS.map((g) => ({
     ...g,
-    items: SUPPLIES.filter((x) => x.group === g.id && x.month <= upToMonth).sort((a, b) => a.month - b.month || (a.need === b.need ? 0 : a.need === "must" ? -1 : 1)),
+    items: SUPPLIES.filter((x) => x.group === g.id && x.month <= upToMonth && (x.until === undefined || month < x.until || have.has(x.id))).sort((a, b) => a.month - b.month || (a.need === b.need ? 0 : a.need === "must" ? -1 : 1)),
   })).filter((g) => g.items.length > 0);
 }
 

@@ -2737,6 +2737,7 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
           age={baby.age}
           care={baby.care}
           month={baby.month}
+          bookings={baby.bookings}
           active={active && !activeTool}
           onOpen={openTool}
           rowRef={babyRowRef}

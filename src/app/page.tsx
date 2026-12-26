@@ -151,7 +151,7 @@ import { useBabyChatContext } from "@/components/baby/useBabyChat";
 import { ageLabel, careAge, type AgeParts, type BabyAge, type BabyProfile } from "@/lib/baby/age";
 import { detectCareAlarm } from "@/lib/baby/babyUrgency";
 import type { FirstAidId } from "@/lib/baby/firstAid";
-import { babyChips, babyWelcome } from "@/lib/baby/prompt";
+import { babyChips, babyWelcome, maskName } from "@/lib/baby/prompt";
 import { useBabyProfile, useBabySync, useClock } from "@/lib/baby/store";
 
 type Tab = "planificacion" | "agenda" | "herramientas" | "pandaia";
@@ -647,7 +647,10 @@ function AccessSection({
   partner,
   showToast,
   onStartLink,
+  born = false,
 }: {
+  /** El bebé ya nació: cambia lo que se dice que se comparte. */
+  born?: boolean;
   profile: UserProfile;
   partner: PartnerInfo;
   showToast: ShowToast;
@@ -673,7 +676,7 @@ function AccessSection({
         <p className="mt-1 text-meta text-ink-muted">
           {guest
             ? "Elige tu rol: crea el embarazo compartido o únete al de tu pareja con su código. Lo que anotes mientras tanto queda en este teléfono y se comparte al vincularte."
-            : "Nadie más ve lo que registras. Al vincularte, lo que ya anotaste aquí (citas, tareas, patadas, contracciones, presupuesto, nombres, diario y plan de parto) pasa a compartirse con tu pareja."}
+            : `Nadie más ve lo que registras. Al vincularte, lo que ya anotaste aquí (${born ? "la ficha del bebé, su registro, vacunas y medidas, las citas, el diario y lo del embarazo" : "citas, tareas, patadas, contracciones, presupuesto, nombres, diario y plan de parto"}) pasa a compartirse con tu pareja.`}
         </p>
         {last?.pid && (
           <button
@@ -1100,9 +1103,9 @@ function ProfileModal({
   const account = useAccount();
   const showAccess = !!account.uid && (!!profile.pregnancyId || !account.anonymous);
   const careTeam = usePandaStore(state => state.careTeam);
-  const careTeamSummary = careTeam.obName || careTeam.obPhone || careTeam.hospitalName
-    ? [careTeam.obName || (careTeam.obPhone ? "Obstetra" : ""), careTeam.hospitalName].filter(Boolean).join(" · ")
-    : "Obstetra, hospital, emergencias y línea de crisis";
+  const careTeamSummary = careTeam.obName || careTeam.obPhone || careTeam.hospitalName || (baby && (careTeam.pedName || careTeam.pedPhone))
+    ? [baby && (careTeam.pedName || (careTeam.pedPhone ? "Pediatra" : "")), careTeam.obName || (careTeam.obPhone ? "Obstetra" : ""), careTeam.hospitalName].filter(Boolean).join(" · ")
+    : baby ? "Pediatra, hospital, emergencias y línea de crisis" : "Obstetra, hospital, emergencias y línea de crisis";
 
   /**
    * Desvincular ESTE teléfono. Se conservan nombre y rol (no vuelve a pedir el registro).
@@ -1190,7 +1193,9 @@ function ProfileModal({
                   }
                 />
               )}
-              {/* R2 · paso 5: para los dos roles (antes solo el papá) y con un texto sin estereotipos. */}
+              {/* R2 · paso 5: para los dos roles (antes solo el papá) y con un texto sin estereotipos. Es del embarazo:
+                  con el bebé en casa ya no hay fruta que comparar. */}
+              {!baby && (
                 <ListRow
                   leading={<Sparkles size={20} strokeWidth={1.75} />}
                   title="Comparar el tamaño con objetos"
@@ -1228,6 +1233,7 @@ function ProfileModal({
                     </button>
                   }
                 />
+              )}
             </ListGroup>
 
             {confirmUnlink && profile.pregnancyId && (
@@ -1268,7 +1274,7 @@ function ProfileModal({
 
           {/* Personas con acceso a los datos compartidos */}
           <Section as="h3" title="Personas con acceso">
-            <AccessSection profile={profile} partner={partner} showToast={showToast} onStartLink={onStartLink} />
+            <AccessSection born={!!baby} profile={profile} partner={partner} showToast={showToast} onStartLink={onStartLink} />
           </Section>
 
           <Section as="h3" title="Bebé">
@@ -2729,6 +2735,7 @@ export default function PandaJrApp() {
     care: babyCare,
     month: babyCare.months,
     isMom: profile.role === "mama",
+    bookings: events,
     onBook: (preset) => agendaRef.current?.openNew(preset),
     onAsk: (question) => {
       setSymptomsOpen(false);
@@ -2844,6 +2851,7 @@ export default function PandaJrApp() {
               onEditBaby={() => setBirthOpen(true)}
               nextEvent={nextAppointment ? { title: nextAppointment.title, when: nextAppointment.when } : null}
               onOpenEvent={() => { if (nextAppointment) setSelectedPrepEvent(nextAppointment.ev); }}
+              bookings={events}
               momCard={
                 <MomStatusCard
                   profile={profile}
@@ -2858,13 +2866,8 @@ export default function PandaJrApp() {
             />
           ) : (
           <>
-          {/* Desde la 36, registrar el nacimiento queda a un toque (antes: en Juntos y en Ajustes, por si llega pronto). */}
-          {ga.source !== "unknown" && ga.weeks !== undefined && ga.weeks >= 36 && (
-            <ListGroup edges className="mt-3 px-0 [--gutter:1rem] lg:mx-8 lg:[--gutter:0px]" bleed={false}>
-              <ListRow onClick={() => setBirthOpen(true)} aria-haspopup="dialog" leading={<Baby size={20} strokeWidth={1.75} />} title="¿Ya nació?" meta="Regístralo y la app cambia con ustedes" trailing="chevron" />
-            </ListGroup>
-          )}
           <GuiaPapaView
+            onBorn={() => setBirthOpen(true)}
             showToast={showToast}
             profile={profile}
             ga={ga}
@@ -3553,7 +3556,10 @@ function GuiaPapaView({
   onGoToAgenda,
   onBookStudy,
   onAskPandaIA,
+  onBorn,
 }: {
+  /** Abre «Ya nació» (desde la semana 36 sale bajo «¿Es la hora?»). */
+  onBorn?: () => void;
   showToast: ShowToast;
   profile: UserProfile;
   ga: GestationalAgeState;
@@ -4043,6 +4049,13 @@ function GuiaPapaView({
             partnerName={partnerName}
             onReviewDate={onConfirmDate}
           />
+          {/* Desde la 36, registrar el nacimiento queda a un toque, debajo de las llamadas (antes: en Juntos y en
+              Ajustes, por si llega pronto). */}
+          {onBorn && (
+            <ListGroup edges className="mt-5">
+              <ListRow onClick={onBorn} aria-haspopup="dialog" leading={<Baby size={20} strokeWidth={1.75} />} title="¿Ya nació?" meta="Regístralo y la app cambia con ustedes" trailing="chevron" />
+            </ListGroup>
+          )}
         </div>
       )}
 
@@ -4707,13 +4720,15 @@ function PandaIAView({
     handleSend(query, undefined, "suggestion");
   };
 
+  /** Lo que sale hacia el modelo: con el bebé en casa, sin su nombre (lo promete el pie del chat). */
+  const forModel = (t: string) => (baby ? maskName(t, baby.profile.name) : t);
   // Solo turnos de conversación: sin tarjetas de urgencia ni avisos de error.
   const toHistory = (list: ChatMessage[]) =>
     list
       // El saludo lleva el nombre del bebé, y su nombre no se le manda al modelo.
       .filter(m => !m.kind && m.text && !(baby && m.id === 1))
       .slice(-6)
-      .map(m => ({ sender: m.sender, text: m.text }));
+      .map(m => ({ sender: m.sender, text: forModel(m.text) }));
 
   const handleSend = async (text: string, retry?: { errorId: number; sourceId: number }, source?: "suggestion") => {
     if (!text.trim() || isTyping) return;
@@ -4772,12 +4787,12 @@ function PandaIAView({
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          message: text,
+          message: forModel(text),
           history: toHistory(historySource),
           context: {
-            // null = semana sin confirmar: el servidor no inventa una ni la usa para las reglas.
-            currentWeek: ruleWeek ?? null,
-            trimester: ruleWeek === undefined ? null : ruleWeek <= 13 ? 1 : ruleWeek <= 27 ? 2 : 3,
+            // null = semana sin confirmar (o el bebé ya nació): el servidor no inventa una ni la usa para las reglas.
+            currentWeek: baby ? null : ruleWeek ?? null,
+            trimester: baby || ruleWeek === undefined ? null : ruleWeek <= 13 ? 1 : ruleWeek <= 27 ? 2 : 3,
             source: source ?? "user",
             // Sin el nombre ni la fecha de nacimiento: solo lo que hace falta para orientar (src/lib/baby/prompt.ts).
             ...(babyContext ? { stage: "crianza", baby: babyContext } : {}),

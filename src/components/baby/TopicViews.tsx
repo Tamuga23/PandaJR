@@ -2,7 +2,7 @@
 
 /** Temas (sueño, comer, higiene, seguridad, llanto, ustedes), insumos y el recorrido del primer año. */
 
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, Share2 } from "lucide-react";
 import { ListGroup, ListRow, Section } from "@/components/ui/List";
 import { CheckGlyph } from "@/components/ui/CheckGlyph";
@@ -15,7 +15,7 @@ import { MILESTONES } from "@/lib/baby/milestones";
 import { momSignCopy, MOM_SIGNS } from "@/lib/baby/postpartum";
 import { STAGE_GUIDE } from "@/lib/baby/stages";
 import { putItem, toMeasurements, toSupplies, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
-import { diaperDays, diapersPerDay, DONT_BUY, SUPPLIES, suppliesByGroup, SUPPLY_SRC } from "@/lib/baby/supplies";
+import { diaperDays, diapersPerDay, DONT_BUY, neededAt, SUPPLIES, suppliesByGroup, SUPPLY_SRC } from "@/lib/baby/supplies";
 import type { SourceId } from "@/lib/baby/sources";
 import type { BabyToolProps } from "./types";
 import { blockList, BlockRow, Bullets, btnOutline, btnPrimary, btnQuiet, chip, clockOf, cx, field, focusRing, helpClass, labelClass, Segmented, SourceList } from "./ui";
@@ -34,7 +34,7 @@ export function TopicView({ topic: id, ...p }: BabyToolProps & { topic: TopicId 
       {id === "sueno" && <SleepNow {...p} />}
       {id === "comer" && <FeedingNow {...p} />}
       {id === "ustedes" && <MomSignsBlock isMom={p.isMom} />}
-      <BlockGroup title={p.baby ? "Para su edad" : "Desde que nace"} blocks={now} />
+      <BlockGroup title={!p.baby ? "Desde que nace" : id === "ustedes" ? "Para esta etapa" : "Para su edad"} blocks={now} />
       {later.length > 0 && <BlockGroup title="Más adelante" blocks={later} />}
       {past.length > 0 && <BlockGroup title="Ya pasó" blocks={past} />}
       <SourceList ids={src} />
@@ -87,7 +87,7 @@ function SleepNow({ baby, month, active }: BabyToolProps) {
   return (
     <>
       <Section as="h3" size="md" title={band.label} description="Las horas totales son las de la OMS. Las siestas y los ratos despierto son una guía, no una regla oficial.">
-        <Facts rows={[["En 24 horas", `De ${band.total[0]} a ${band.total[1]} horas, con siestas`], ["Siestas", band.naps], ["Despierto entre siestas", band.awake], ["De noche", band.night]]} />
+        <Facts rows={[["En 24 horas", `De ${band.total[0]} a ${band.total[1]} horas, con siestas`], ["Siestas", band.naps], ["Despierto entre siestas", band.awake], ["De noche", band.night], ["Siempre", "Boca arriba, en una cuna firme y vacía"]]} />
         {baby && known && yesterday.sleepMs > 0 && (
           <p className="mt-3 text-body text-ink">Ayer anotaron {formatSpan(yesterday.sleepMs)} de sueño. {yesterday.sleepMs < band.total[0] * 3_600_000 - 7_200_000 ? "Si anotaron todo, es menos de lo esperado: miren cómo está de ánimo y coméntenlo si se repite." : ""}</p>
         )}
@@ -160,10 +160,10 @@ export function SuppliesView({ baby, age, month, showToast, active }: BabyToolPr
   const [view, setView] = useState<"todo" | "falta">("todo");
   const stockId = useId();
   const [count, setCount] = useState<string | null>(null);
-  const groups = suppliesByGroup();
-  const musts = SUPPLIES.filter((s) => s.need === "must" && s.month <= Math.max(0, month));
+  const groups = suppliesByGroup(12, month, have);
+  const musts = SUPPLIES.filter((s) => s.need === "must" && neededAt(s, month));
   const ready = musts.filter((s) => have.has(s.id)).length;
-  const missing = SUPPLIES.filter((s) => !have.has(s.id) && s.need === "must" && s.month <= (baby ? month + 1 : 0));
+  const missing = SUPPLIES.filter((s) => !have.has(s.id) && s.need === "must" && (neededAt(s, month) || (!!baby && neededAt(s, month + 1))));
   const loading = status === "loading";
 
   // Pañales al día: los de ustedes si ya hay 3 días anotados; si no, lo habitual a su edad.
@@ -220,7 +220,7 @@ export function SuppliesView({ baby, age, month, showToast, active }: BabyToolPr
                   leading={<CheckGlyph checked={have.has(i.id)} />}
                   title={i.label}
                   titleClassName={have.has(i.id) ? "text-ink-muted" : undefined}
-                  meta={<>{i.qty}{i.need === "nice" ? " · Opcional" : ""}{i.month > 0 ? ` · Desde los ${i.month} meses` : ""}<br />{i.why}</>}
+                  meta={<>Cantidad: {i.qty.charAt(0).toLowerCase() + i.qty.slice(1)}{i.need === "nice" ? " · Opcional" : ""}{i.month > 0 ? ` · Desde los ${i.month} meses` : ""}<br />{i.why}</>}
                 />
               ))}
             </ListGroup>
@@ -254,6 +254,13 @@ export function YearView({ baby, care, isMom, open }: BabyToolProps) {
   const checkups = stage === "rn" ? CHECKUPS.filter((c) => c.month === undefined) : stage === "s2" ? [] : CHECKUPS.filter((c) => c.month === s.month);
   const milestones = MILESTONES.find((m) => m.month === s.month);
   const go = (d: number) => { setStage(STAGES[index + d].id); };
+  // La etapa elegida se ve en la fila de etapas (solo se mueve la fila, no la página).
+  const railRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const rail = railRef.current;
+    const on = rail?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (rail && on) rail.scrollLeft = on.offsetLeft - rail.offsetLeft - (rail.clientWidth - on.clientWidth) / 2;
+  }, [stage]);
   const arrow = `grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover disabled:text-ink-disabled ${focusRing}`;
   return (
     <div className="flex flex-col gap-8 pb-10">
@@ -262,7 +269,7 @@ export function YearView({ baby, care, isMom, open }: BabyToolProps) {
         <h3 aria-live="polite" className="text-center font-display text-title text-ink">{s.label}</h3>
         <button type="button" aria-label="Etapa siguiente" disabled={index === STAGES.length - 1} onClick={() => go(1)} className={`${arrow} -me-2.5`}><ChevronRight size={22} aria-hidden="true" /></button>
       </div>
-      <div role="group" aria-label="Elegir etapa" className="-mx-[var(--gutter)] -mt-4 flex gap-2 overflow-x-auto px-[var(--gutter)] pb-1 [scrollbar-width:none]">
+      <div ref={railRef} role="group" aria-label="Elegir etapa" className="-mx-[var(--gutter)] -mt-4 flex gap-2 overflow-x-auto px-[var(--gutter)] pb-1 [scrollbar-width:none]">
         {STAGES.map((x) => <button key={x.id} type="button" aria-pressed={x.id === stage} onClick={() => setStage(x.id)} className={cx(chip(x.id === stage), "shrink-0 whitespace-nowrap")}>{x.label}{baby && x.id === mine ? " · hoy" : ""}</button>)}
       </div>
       <p className="text-body text-ink">{g.now}</p>
@@ -307,7 +314,7 @@ export function StageAdvice({ guide, isMom, compact = false }: { guide: (typeof 
         </div>
       ))}
       <div className="rounded-2xl bg-terracotta-wash px-4 py-3.5">
-        <h3 className="font-display text-subtitle text-terracotta-ink">Pendientes de esto</h3>
+        <h3 className="font-display text-subtitle text-terracotta-ink">Ojo con esto</h3>
         <p className="mt-0.5 text-body text-ink">{guide.watch}</p>
       </div>
     </div>

@@ -346,6 +346,15 @@ function pruneOldLogs(space: string): void {
   for (const k of keysWith(`${CACHE}|${space}|baby_log_`)) if ((k.split("|")[2] ?? "") < oldest) removeKey(k);
 }
 
+/** Solo para las pruebas (__tests__/store.test.ts): lo mismo que usan los hooks, sin React. */
+export const internals = {
+  openStream,
+  entryOf,
+  migrateLocal,
+  pendingCount,
+  onError: (f: ErrorListener) => void errorListeners.add(f),
+};
+
 /** Una sola vez, en la raíz de la app: reenvíos, traspaso al vincular y errores al toast. */
 export function useBabySync(onError: ErrorListener): void {
   const pid = usePandaStore((s) => s.profile.pregnancyId);

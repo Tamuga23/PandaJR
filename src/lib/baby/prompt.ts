@@ -67,6 +67,16 @@ const partsFromDays = (days: number): AgeParts => {
   return { days: d, weeks: Math.floor(d / 7), months, monthDays: Math.floor(d - months * 30.4375) };
 };
 
+/** Nombres que también son palabras: solo se cambian escritos con mayúscula. */
+const ALSO_WORDS = new Set(["leo", "sol", "luz", "mar", "paz", "mia", "luna", "rosa", "alba", "abril", "julio", "dulce", "pilar", "cielo", "gema", "bruno", "marina", "clara", "blanca", "linda", "victoria", "gloria", "esperanza"]);
+/** Cambia el nombre del bebé por «mi bebé» antes de mandar un texto al modelo: la pantalla promete que no lo recibe. */
+export function maskName(text: string, name?: string): string {
+  const first = name?.trim().split(/\s+/)[0];
+  if (!first || first.length < 2) return text;
+  const safe = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, ALSO_WORDS.has(first.toLowerCase()) ? "gu" : "giu"), "mi bebé");
+}
+
 /** Instrucciones del modelo para esta etapa. `alarmNotice`: lo que encontró el detector local en este mensaje. */
 export function babySystemPrompt(c: BabyChatContext, o: { role: "mama" | "papa"; userName: string; today: string; alarmNotice: string }): string {
   const age = partsFromDays(c.ageDays);
@@ -137,7 +147,7 @@ ${o.alarmNotice}`;
 export function babyWelcome(baby: BabyProfile, age: BabyAge, isMom: boolean, userName?: string): string {
   const who = userName || (isMom ? "mamá" : "papá");
   const name = baby.name ?? "tu bebé";
-  return `¡Hola, ${who}! ${age.days < 60 ? `Felicidades por ${name}.` : ""} Ya sé que tiene ${ageLabel(age).toLowerCase()} y lo que van anotando, así que puedes ir directo: qué le pasa, si es normal, qué darle de comer, cómo dormirlo o qué preguntar en el control. También puedes pedirme que **agende una cita** diciéndome el día.
+  return `¡Hola, ${who}! ${age.days < 60 ? `Felicidades por ${name}.` : ""} Ya sé que ${age.days === 0 ? "nació hoy" : `tiene ${ageLabel(age).toLowerCase()}`} y lo que van anotando, así que puedes ir directo: qué le pasa, si es normal, qué darle de comer, cómo dormirlo o qué preguntar en el control. También puedes pedirme que **agende una cita** diciéndome el día.
 
 Si notas una señal de alarma, no esperes mi respuesta: toca **Síntomas** o llama a emergencias.`.replace(/ {2,}/g, " ");
 }

@@ -43,8 +43,9 @@ export const BABY_URGENT: readonly BabySign[] = [
     keywords: ["hipotermia", "esta+helad", "muy frio+cuerpo|pecho|barriga|espalda", "temperatura+muy baja|bajo mucho"],
   },
   {
-    id: "amarillo", title: "Está amarillo", detail: "Si el color baja del ombligo, empezó el primer día o está muy dormido, es urgencia. Si es solo la cara, que lo vean hoy.", maxWeek: 8,
-    keywords: ["amarill+piel|ojos|ojitos|cara|cuerpo|barriga|panza|pies|piernas", "esta amarill", "se ve amarill", "se puso amarill", "muy amarill", "sigue amarill", "ictericia"],
+    // Solo la cara o los ojos, o «un poco»: es para hoy (h-amarillo). El primer día de vida, cualquiera es urgencia.
+    id: "amarillo", title: "El color amarillo ya bajó", detail: "Si baja del ombligo, llega a brazos, piernas o pies, empezó en las primeras 24 horas o está muy dormido, es urgencia.", maxWeek: 8,
+    keywords: ["amarill+cuerpo|barriga|pancita|panza|estomago|ombligo|pies|piernas|brazos|manos|entero|toda la piel", "muy amarill", "super amarill", "bien amarill"],
   },
   {
     id: "no-come", title: "No quiere comer", detail: "Antes de los 3 meses, rechazar dos tomas seguidas es motivo para que lo vean ya.", maxWeek: 12,
@@ -118,6 +119,7 @@ export const BABY_URGENT: readonly BabySign[] = [
 
 export const BABY_TODAY: readonly BabySign[] = [
   { id: "h-fiebre", title: "Fiebre", detail: "Tómale la temperatura y anótala. Con 38.3 °C o más antes de los 6 meses, 39.4 °C después, o más de 24 horas con fiebre, llama hoy.", minWeek: 13, keywords: ["fiebre", "calentura", "temperatura alta", "febril"] },
+  { id: "h-amarillo", title: "Está amarillo", detail: "Que lo vean hoy aunque sea leve: puede hacer falta un examen de sangre rápido. Si ya bajó del ombligo o está muy dormido, ve a urgencias.", maxWeek: 12, keywords: ["amarill+piel|ojos|ojitos|cara|carita|pecho|blanco del ojo", "esta amarill", "esta un poco amarill", "algo amarill", "poco amarill", "se ve amarill", "se puso amarill", "lo veo amarill", "la veo amarill", "sigue amarill", "ictericia"] },
   { id: "h-blanco", title: "Popó blanco o gris", detail: "Puede ser el hígado y el tiempo importa: que lo vean hoy. Guarda una foto.", keywords: ["popo|caca|heces|deposicion+blanc|gris|arcilla|sin color"] },
   { id: "h-diarrea", title: "Diarrea", detail: "Cuenta los pañales mojados y dale de tomar más seguido.", keywords: ["diarrea", "popo+aguad|liquid|como agua"] },
   { id: "h-llanto", title: "Llanto que no para", detail: "Si lleva más de 2 horas y nada lo calma, que lo vean.", keywords: ["no para de llorar", "no deja de llorar", "llora|llorando+horas|sin parar|inconsolable|toda la noche|todo el dia"] },
@@ -221,6 +223,11 @@ export function detectCareAlarm(text: string, opts: { ageDays: number; isMom: bo
       if (at >= 0) strong.splice(at, 1);
       feverToday = advice.level === "today";
     }
+  }
+  // Amarillo en sus primeras 24 horas de vida: urgencia aunque sea solo la cara.
+  if (opts.ageDays < 1 && who !== "mama" && !strong.some((s) => s.id === "amarillo") && babyToday(text, weeks).strong.some((s) => s.id === "h-amarillo")) {
+    const yellow = BABY_URGENT.find((s) => s.id === "amarillo")!;
+    strong.push({ ...yellow, title: "Amarillo en su primer día" });
   }
   if (temp !== null && who === "mama" && temp < 38) momStrong = momStrong.filter((s) => s.id !== "pp-fiebre");
   if (temp !== null && who === "mama" && temp >= 38 && !momStrong.some((s) => s.id === "pp-fiebre")) {

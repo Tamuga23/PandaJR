@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectCareAlarm, subjectOf, temperatureIn } from "../babyUrgency";
-import { breathingAdvice, dangerSignsFor, signsFor, symptomById, SYMPTOMS, tempAdvice, triage } from "../symptoms";
+import { breathingAdvice, dangerSignsFor, homeFor, levelByAge, signsFor, symptomById, SYMPTOMS, tempAdvice, triage, WHILE_GOING } from "../symptoms";
 import { detectAlarm } from "../../urgency";
 
 const at = (text: string, ageDays = 20, isMom = false, babyName?: string) => detectCareAlarm(text, { ageDays, isMom, babyName });
@@ -17,7 +17,7 @@ const URGENT: [string, string, number?][] = [
   ["respira muy rápido y se le hunden las costillas", "respira"],
   ["se puso morado de los labios", "color"],
   ["está amarillo hasta los pies", "amarillo"],
-  ["tiene los ojitos amarillos", "amarillo"],
+  ["se ve amarillo de la barriga y las piernas", "amarillo"],
   ["vomitó verde", "vomito"],
   ["hay sangre en el pañal", "sangre"],
   ["el ombligo huele mal y está rojo", "ombligo"],
@@ -138,10 +138,10 @@ test("respiraciones", () => {
 
 test("lista de síntomas: el nivel más alto manda y solo cuentan las de su edad", () => {
   const f = symptomById("fiebre");
-  assert.equal(triage(f, 1, new Set(["f-3m", "f-24h"]), false), "red");
-  assert.equal(triage(f, 5, new Set(["f-3m"]), false), null);
-  assert.equal(triage(f, 5, new Set(["f-24h"]), false), "today");
-  assert.equal(triage(f, 5, new Set(), true), "home");
+  assert.equal(triage(f, { month: 1, days: 40 }, new Set(["f-3m", "f-24h"]), false), "red");
+  assert.equal(triage(f, { month: 5, days: 160 }, new Set(["f-3m"]), false), null);
+  assert.equal(triage(f, { month: 5, days: 160 }, new Set(["f-24h"]), false), "today");
+  assert.equal(triage(f, { month: 5, days: 160 }, new Set(), true), "home");
   assert.ok(signsFor(f, 0).red.some((s) => s.id === "f-3m"));
   assert.ok(dangerSignsFor(0).some((s) => s.id === "fiebre-rn") && !dangerSignsFor(5).some((s) => s.id === "fiebre-rn"));
   const all = SYMPTOMS.flatMap((s) => [...s.red, ...s.today].map((x) => x.id));
@@ -153,4 +153,35 @@ test("el detector del embarazo no cambió", () => {
   assert.equal(detectAlarm("tengo fiebre", 20).confidence, "high");
   assert.equal(detectAlarm("no tengo fiebre", 20).confidence, "low");
   assert.equal(detectAlarm("¿qué puedo comer?", 20).urgent, false);
+});
+
+test("lo que ya dice su edad no depende de que lo marquen", () => {
+  const golpe = symptomById("golpe");
+  assert.equal(triage(golpe, { month: 1, days: 40 }, new Set(), false), "red", "un golpe antes de los 3 meses");
+  assert.equal(triage(golpe, { month: 1, days: 40 }, new Set(), true), "red", "ni con «ninguna de estas»");
+  assert.equal(triage(golpe, { month: 6, days: 190 }, new Set(), true), "home");
+  const tos = symptomById("tos");
+  assert.equal(triage(tos, { month: 2, days: 70 }, new Set(), true), "today");
+  assert.equal(triage(tos, { month: 2, days: 70 }, new Set(["t-respira"]), false), "red");
+  const amarillo = symptomById("amarillo");
+  assert.equal(levelByAge(amarillo, 0)?.level, "red");
+  assert.equal(levelByAge(amarillo, 5)?.level, "today");
+  assert.match(levelByAge(amarillo, 20)!.why, /2 semanas/);
+});
+
+test("fiebre antes de los 3 meses: nada de cuidados en casa", () => {
+  const f = symptomById("fiebre");
+  assert.match(homeFor(f, 1)[0], /ve a urgencias/);
+  assert.match(homeFor(f, 4)[0], /Ropa ligera/);
+  assert.ok(WHILE_GOING.length >= 4);
+});
+
+test("amarillo leve es para hoy; el primer día de vida, urgencia", () => {
+  for (const t of ["tiene los ojitos amarillos", "está un poco amarillo en la cara", "sigue amarillo", "le dijeron ictericia"]) {
+    const a = detectCareAlarm(t, { ageDays: 12, isMom: false });
+    assert.equal(a.urgent, false, t);
+    assert.equal(a.baby[0]?.id, "h-amarillo", t);
+    assert.equal(detectCareAlarm(t, { ageDays: 0, isMom: false }).urgent, true, `${t} (primer día)`);
+  }
+  assert.equal(detectCareAlarm("el popó está amarillo", { ageDays: 12, isMom: false }).baby.length, 0);
 });

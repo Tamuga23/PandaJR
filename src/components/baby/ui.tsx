@@ -13,6 +13,7 @@ import { Z_CLASS } from "@/lib/layers";
 import { sourcesOf, SOURCES_CHECKED, type SourceId } from "@/lib/baby/sources";
 import type { GuideBlock } from "@/lib/baby/guide";
 import type { TriageLevel } from "@/lib/baby/symptoms";
+import { shortDate } from "@/lib/baby/units";
 
 export type ShowToast = (message: string, onAction?: () => void, labelOrOpts?: string | { actionLabel?: string; duration?: number }) => void;
 
@@ -25,6 +26,8 @@ export const btnPrimary = `${btnBase} bg-terracotta-ink text-on-accent hover:bg-
 export const btnSage = `${btnBase} bg-sage-ink text-on-accent hover:bg-sage-ink-hover`;
 export const btnOutline = `${btnBase} border border-line-control text-ink hover:bg-surface-hover`;
 export const btnQuiet = `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-center text-meta font-bold text-terracotta-ink transition-colors hover:bg-surface-hover ${focusRing}`;
+/** Igual, en tinta neutra: volver, plegar, detalles. */
+export const btnPlain = `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-center text-meta font-bold text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink ${focusRing}`;
 export const chip = (on: boolean) =>
   `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5 text-center text-meta font-bold transition-colors ${focusRing} ${
     on ? "border-transparent bg-sage-ink text-on-accent" : "border-line-control text-ink-muted hover:bg-surface-hover hover:text-ink"
@@ -188,14 +191,27 @@ export const fromLocalInput = (v: string): number | null => {
   return v && Number.isFinite(t) ? t : null;
 };
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString("es", { hour: "numeric", minute: "2-digit", hour12: true });
+/** «a las 2:30 p. m.», «a la 1:05 a. m.». */
+export const atClock = (ms: number) => {
+  const t = clock(ms);
+  return `${t.startsWith("1:") ? "a la" : "a las"} ${t}`;
+};
+/** Igual, con el día si no es hoy: «mañana a las 2:30 p. m.», «el 24 abr a las…». */
+export const whenText = (ms: number, now: number) => {
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(ms) - midnight(now)) / 86_400_000);
+  return days === 0 ? atClock(ms) : days === 1 ? `mañana ${atClock(ms)}` : days === -1 ? `ayer ${atClock(ms)}` : `el ${shortDate(new Date(ms), new Date(now))} ${atClock(ms)}`;
+};
+/** Cierra la frase sin duplicar el punto de «p. m.». */
+export const dot = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 /** Minutos desde medianoche → "7:30 p. m." */
 export const clockOf = (minutes: number) => {
   const m = ((minutes % 1440) + 1440) % 1440;
   return clock(new Date(2000, 0, 1, Math.floor(m / 60), m % 60).getTime());
 };
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-/** "2 abr" o "2 abr 2028" si no es de este año. */
-export const shortDate = (d: Date, today = new Date()) => `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === today.getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+/** «2 h 10 min» sin que la unidad se quede sola en la línea siguiente. */
+export const tight = (s: string) => s.replace(/(\d) (h|min)\b/g, "$1\u00a0$2");
+export { shortDate };
 
 /** Hora de una anotación: «Ahora» o hace un rato con un toque, o la hora exacta. */
 export function WhenField({ value, onChange, label = "¿Cuándo?" }: { value: number; onChange: (ms: number) => void; label?: string }) {
@@ -317,7 +333,7 @@ export function SourceList({ ids }: { ids: readonly SourceId[] }) {
   const general = all.filter((s) => !s.source.url);
   return (
     <div className="border-t border-line pt-3">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className={`${btnQuiet} -ms-3 text-ink-muted`}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className={`${btnPlain} -ms-3`}>
         De dónde sale esto
         <ChevronDown size={16} aria-hidden="true" className={cx("transition-transform", open && "rotate-180")} />
       </button>

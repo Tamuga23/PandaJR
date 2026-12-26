@@ -6,7 +6,7 @@ import React, { useId, useState } from "react";
 import { dayKey, gestationAtBirth, gestationLabel, MAX_GESTATION_DAYS, MIN_GESTATION_DAYS, parseDay, TERM_DAYS, type BabyDelivery, type BabyFeeding, type BabyProfile, type BabySex } from "@/lib/baby/age";
 import { clearBabyProfile, saveBabyProfile, tellPartner } from "@/lib/baby/store";
 import { CmField, readCm, WeightField } from "./GrowthView";
-import { btnOutline, btnPrimary, btnQuiet, Choice, errorClass, field, helpClass, labelClass, Sheet, type ShowToast } from "./ui";
+import { btnOutline, btnPlain, btnPrimary, btnQuiet, Choice, errorClass, field, helpClass, labelClass, Sheet, type ShowToast } from "./ui";
 
 export function BirthSheet({
   baby,
@@ -82,7 +82,7 @@ export function BirthSheet({
       return;
     }
     tellPartner(`registró el nacimiento${next.name ? ` de ${next.name}` : ""}`);
-    showToast(next.name ? `Bienvenido al mundo, ${next.name}` : "Felicidades. Empieza el primer año", () => void clearBabyProfile(), { duration: 8000 });
+    showToast(!next.name ? "Felicidades. Empieza el primer año" : next.sex ? `${next.sex === "nina" ? "Bienvenida" : "Bienvenido"} al mundo, ${next.name}` : `Llegó ${next.name}. Felicidades`, () => void clearBabyProfile(), { duration: 8000 });
     onSaved?.();
   };
 
@@ -147,7 +147,7 @@ export function BirthSheet({
 
         {baby && (
           <div className="border-t border-line pt-4">
-            {!confirmUndo ? <button type="button" onClick={() => setConfirmUndo(true)} className={`${btnQuiet} -ms-3 text-ink-muted`}>Lo registré por error</button> : (
+            {!confirmUndo ? <button type="button" onClick={() => setConfirmUndo(true)} className={`${btnPlain} -ms-3`}>Lo registré por error</button> : (
               <div>
                 <p className="text-body text-ink">La app vuelve a la etapa del embarazo en los dos teléfonos. Lo que anotaron del bebé no se borra: si lo registran otra vez, ahí estará.</p>
                 <div className="mt-3 flex flex-wrap gap-3">

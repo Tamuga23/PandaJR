@@ -3,14 +3,14 @@
 /** Registro: anotar, ver el día y cómo va la semana. Lo ven y lo corrigen los dos. */
 
 import React, { useMemo, useState } from "react";
-import { Baby, ChevronLeft, ChevronRight, CloudOff, Milk, Moon, Pill, Thermometer, Utensils } from "lucide-react";
+import { Baby, ChevronLeft, ChevronRight, CloudOff, Droplets, Milk, Moon, Pill, Thermometer } from "lucide-react";
 import { AuthorChip } from "@/components/AuthorChip";
 import { ListGroup, ListRow, Section } from "@/components/ui/List";
 import { dayKey, plusDays } from "@/lib/baby/age";
 import { dayTotals, describe, formatSpan, lastDays, logAlerts, type DayTotals, type LogEntry, type LogKind } from "@/lib/baby/log";
 import { toMeds, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import type { BabyToolProps } from "./types";
-import { EntrySheet } from "./LogSheets";
+import { EntrySheet, VerdictCall } from "./LogSheets";
 import { QuickLog } from "./QuickLog";
 import { clock, focusRing, shortDate, StatusNote, Verdict } from "./ui";
 
@@ -20,7 +20,7 @@ const ICON: Record<LogKind, React.ReactNode> = {
   sleep: <Moon size={20} strokeWidth={1.75} />,
   temp: <Thermometer size={20} strokeWidth={1.75} />,
   med: <Pill size={20} strokeWidth={1.75} />,
-  pump: <Utensils size={20} strokeWidth={1.75} />,
+  pump: <Droplets size={20} strokeWidth={1.75} />,
 };
 
 const DAY_NAMES = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -47,10 +47,10 @@ export function LogView({ baby, age, month, showToast, open, active }: BabyToolP
 
   return (
     <div className="flex flex-col gap-8 pb-10">
-      <QuickLog entries={entries} ready={known} now={now} age={age} month={month} feeding={baby.feeding} meds={meds} showToast={showToast} onManageMeds={() => open("b-medicinas")} />
+      <QuickLog entries={entries} ready={known} synced={status === "ready"} now={now} age={age} month={month} feeding={baby.feeding} meds={meds} showToast={showToast} onManageMeds={() => open("b-medicinas")} />
 
       {alerts.map((a) => (
-        <Verdict key={a.id} level={a.level === "info" ? "home" : a.level} title={a.title} text={a.text} />
+        <Verdict key={a.id} level={a.level} title={a.title} text={a.text}><VerdictCall level={a.level} /></Verdict>
       ))}
 
       {pending > 0 && (

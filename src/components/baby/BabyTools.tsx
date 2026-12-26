@@ -11,13 +11,14 @@ import { ageLabel, dayKey, parseDay } from "@/lib/baby/age";
 import { activitiesFor } from "@/lib/baby/activities";
 import { withBirth } from "@/lib/baby/growth";
 import { feedingBandFor, sleepBandFor } from "@/lib/baby/guide";
-import { formatSpan } from "@/lib/baby/log";
+import { dueRows } from "@/lib/baby/due";
+import { agoText } from "@/lib/baby/log";
 import { milestoneGroupFor } from "@/lib/baby/milestones";
 import { toDone, toMeasurements, toMeds, toMilestoneMarks, toPlayed, toSupplies, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import { formatKg } from "@/lib/baby/units";
-import { SUPPLIES } from "@/lib/baby/supplies";
+import { neededAt, SUPPLIES } from "@/lib/baby/supplies";
 import { TOOL_LABEL } from "@/lib/tools";
-import { dueRows } from "./BabyToday";
+import { useNicaSchedule } from "./BabyToday";
 import { DevelopmentView, GamesView } from "./DevelopmentView";
 import { GrowthView } from "./GrowthView";
 import { CheckupsView, MedsView, SummaryView, VaccinesView } from "./HealthViews";
@@ -46,7 +47,7 @@ export const BABY_TOOL_INFO: Record<BabyToolId, { desc: string; icon: React.Reac
   "b-seguridad": { desc: "En casa, en el carro y con otras personas", icon: I(ShieldCheck) },
   "b-ustedes": { desc: "Recuperación, ánimo, trabajo y papeles", icon: I(Users) },
   "b-insumos": { desc: "Qué hace falta y qué no comprar", icon: I(Package) },
-  "b-auxilios": { desc: "Atragantamiento, RCP, fiebre, golpes", icon: I(LifeBuoy) },
+  "b-auxilios": { desc: "Atragantamiento, RCP, golpes y quemaduras", icon: I(LifeBuoy) },
   "b-ano": { desc: "Etapa por etapa, del nacimiento al año", icon: I(Sprout) },
 };
 
@@ -93,7 +94,7 @@ export function BabyToolScreen({ id, ...p }: BabyToolProps & { id: BabyToolId })
 /** Una fila de herramienta que no es del bebé (Diario, Nombres…), tal como la pinta «Juntos». */
 export type OtherRow = { id: string; node: React.ReactNode };
 
-type HubProps = Pick<BabyToolProps, "baby" | "age" | "care" | "month" | "active"> & {
+type HubProps = Pick<BabyToolProps, "baby" | "age" | "care" | "month" | "active" | "bookings"> & {
   onOpen: (id: BabyToolId) => void;
   rowRef: (id: BabyToolId) => (el: HTMLButtonElement | null) => void;
   /** «En pareja»: Diario, Presupuesto… */
@@ -103,12 +104,13 @@ type HubProps = Pick<BabyToolProps, "baby" | "age" | "care" | "month" | "active"
 };
 
 /** El índice de «Juntos» cuando el bebé ya nació: cada fila dice lo que hay dentro, no una descripción fija. */
-export function BabyHubIndex({ baby, age, care, month, active, onOpen, rowRef, couple, archive }: HubProps) {
+export function BabyHubIndex({ baby, age, care, month, active, bookings, onOpen, rowRef, couple, archive }: HubProps) {
   const clockNow = useClock(60_000);
   const now = clockNow.getTime();
   const { entries, status: logStatus } = useBabyLog(clockNow, 2, active);
   const { byDoc, status } = useBabyDocs(["baby_vaccines", "baby_checkups", "baby_growth", "baby_milestones", "baby_meds", "baby_play", "baby_supplies"], active);
   const [showArchive, setShowArchive] = useState(false);
+  const schedule = useNicaSchedule();
   const known = status === "ready" || status === "cached";
   const logKnown = logStatus === "ready" || logStatus === "cached";
 
@@ -116,14 +118,14 @@ export function BabyHubIndex({ baby, age, care, month, active, onOpen, rowRef, c
     const out: Partial<Record<BabyToolId, string>> = {};
     if (!baby || !age) return out;
     const last = entries[0];
-    if (logKnown) out["b-registro"] = last ? `Lo último, hace ${formatSpan(now - (last.end ?? last.at))}` : "Nada anotado hoy ni ayer";
+    if (logKnown) out["b-registro"] = last ? `Lo último, ${agoText(now - (last.end ?? last.at))}` : "Nada anotado hoy ni ayer";
     if (known) {
       const done = { vaccines: toDone(byDoc.baby_vaccines), checkups: toDone(byDoc.baby_checkups) };
-      const due = dueRows(baby.birthDate, done, new Date(now));
+      const due = dueRows(baby.birthDate, done, new Date(now), { vaccineSchedule: schedule, bookings });
       const v = due.find((d) => d.kind === "vacuna");
       const c = due.find((d) => d.kind === "control");
-      out["b-vacunas"] = v ? `${v.title}: ${v.late ? "atrasadas" : v.now ? "tocan ahora" : "pronto"}` : "Al día con lo que anotaron";
-      out["b-controles"] = c ? `${c.title}: ${c.late ? "se pasó la fecha" : c.now ? "toca ahora" : "pronto"}` : "Ninguno pendiente ahora";
+      out["b-vacunas"] = !schedule ? "Las de su tarjeta" : v ? `${v.title.replace(/^Vacunas /, "Las ")}: ${v.booked ? v.meta.toLowerCase() : v.late ? "atrasadas" : v.now ? "tocan ahora" : "pronto"}` : "Al día con lo que anotaron";
+      out["b-controles"] = c ? `${c.title.replace(/^Control /, "El ")}: ${c.booked ? c.meta.toLowerCase() : c.late ? "se pasó la fecha" : c.now ? "toca ahora" : "pronto"}` : "Ninguno pendiente ahora";
       const sizes = withBirth(baby, toMeasurements(byDoc.baby_growth));
       const w = [...sizes].reverse().find((m) => m.weightG);
       out["b-crecimiento"] = w ? `${formatKg(w.weightG!)} ${w.id === "nacimiento" ? "al nacer" : `el ${shortDate(parseDay(w.at)!, clockNow)}`}` : "Sin medidas todavía";
@@ -135,15 +137,15 @@ export function BabyHubIndex({ baby, age, care, month, active, onOpen, rowRef, c
       const played = toPlayed(byDoc.baby_play);
       out["b-juegos"] = Object.values(played).includes(dayKey(clockNow)) ? "Ya jugaron hoy" : `${activitiesFor(month).length} para su edad`;
       const { have } = toSupplies(byDoc.baby_supplies);
-      const must = SUPPLIES.filter((s) => s.need === "must" && s.month <= month);
+      const must = SUPPLIES.filter((s) => s.need === "must" && neededAt(s, month));
       out["b-insumos"] = `${must.filter((s) => have.has(s.id)).length} de ${must.length} necesarios`;
     }
     const s = sleepBandFor(month);
     out["b-sueno"] = `De ${s.total[0]} a ${s.total[1]} horas al día`;
     out["b-comer"] = feedingBandFor(month).label;
-    out["b-ano"] = `Van en: ${ageLabel(care).toLowerCase()}`;
+    out["b-ano"] = `Van en: ${care.days <= 0 ? "su primer día" : ageLabel(care).toLowerCase()}`;
     return out;
-  }, [baby, age, care, month, entries, byDoc, known, logKnown, now, clockNow]);
+  }, [baby, age, care, month, entries, byDoc, known, logKnown, now, clockNow, schedule, bookings]);
 
   const row = (id: BabyToolId, tone?: "danger") => (
     <ListRow key={id} buttonRef={rowRef(id)} onClick={() => onOpen(id)} tone={tone} leading={BABY_TOOL_INFO[id].icon} title={TOOL_LABEL[id]} meta={meta[id] ?? BABY_TOOL_INFO[id].desc} trailing="chevron" />

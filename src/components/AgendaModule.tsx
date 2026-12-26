@@ -41,6 +41,7 @@ import { Z_CLASS } from "@/lib/layers";
 import { useDiscussForEvent } from "@/lib/guiaDiscuss";
 import { useLoQueToca } from "@/lib/loQueToca";
 import { getTask, taskWindow } from "@/lib/tasks";
+import { dayKey } from "@/lib/baby/age";
 import { CHECKUP_BRING, CHECKUPS } from "@/lib/baby/health";
 import { BabyAgendaSuggestions } from "@/components/baby/AgendaSuggestions";
 
@@ -1935,6 +1936,7 @@ export function AgendaView({
             <ListGroup>
               {upcoming.map((d, i) => (
                 <EventRow
+                  bornOn={baby?.birthDate}
                   key={d.key}
                   item={d}
                   now={now}
@@ -1953,7 +1955,7 @@ export function AgendaView({
         {/* «Lo que toca esta semana» vive en la Guía, con su casilla, su dueño y «Agendar» (una sola lista): la
             Agenda lleva a ella y nombra lo que queda por agendar, sin repetirlo. */}
         {baby && !loading && !loadError && (
-          <BabyAgendaSuggestions birthDate={baby.birthDate} titles={upcoming.map((d) => cleanStr(d.ev.title))} onNew={openNew} />
+          <BabyAgendaSuggestions birthDate={baby.birthDate} bookings={upcoming.map((d) => ({ title: cleanStr(d.ev.title), rawDate: d.date ? dayKey(d.date) : undefined }))} onNew={openNew} />
         )}
         {!baby && !loading && !loadError && cw !== undefined && onOpenWeekList && (
           <ListGroup edges>
@@ -2057,6 +2059,7 @@ export function AgendaView({
                 <ListGroup>
                   {past.map((d) => (
                     <EventRow
+                      bornOn={baby?.birthDate}
                       key={d.key}
                       item={d}
                       now={now}
@@ -2116,7 +2119,7 @@ export function AgendaView({
                       className="sr-only"
                     />
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-                    {label}
+                    {baby && value === "control" ? "Control" : label}
                   </label>
                 );
               })}
@@ -2145,7 +2148,7 @@ export function AgendaView({
               aria-invalid={!!showTitleError}
               aria-describedby={showTitleError ? `${ids.title}-error` : undefined}
               disabled={saving}
-              placeholder="Ej. Ecografía morfológica o control prenatal"
+              placeholder={baby ? "Ej. Control del bebé o vacunas" : "Ej. Ecografía morfológica o control prenatal"}
               className={inputClass}
             />
             {showTitleError && (
@@ -2264,6 +2267,7 @@ export function AgendaView({
 
 function EventRow({
   item,
+  bornOn,
   now,
   variant,
   authorRole,
@@ -2273,6 +2277,8 @@ function EventRow({
   onDelete,
 }: {
   item: DatedEvent;
+  /** Fecha de nacimiento (aaaa-mm-dd), si ya nació. */
+  bornOn?: string;
   now: number;
   variant: "featured" | "default" | "past";
   authorRole?: "mama" | "papa";
@@ -2293,9 +2299,13 @@ function EventRow({
         return k === "ecografia" || k === "laboratorio" || k === "vacuna" ? k : null;
       })();
   const typeMeta = shownKind ? TYPE_META[shownKind] : null;
+  // Con el bebé en casa, un control ya no es prenatal (el del posparto, por ejemplo).
+  const afterBirth = !!bornOn && !!date && dayKey(date) >= bornOn;
+  const kindName = shownKind === "control" && afterBirth ? "Control" : typeMeta?.label;
   // El tipo no se repite si ya es el título ("Control prenatal · Control prenatal") ni se muestra "Otro".
+  const repeats = !!kindName && (afterBirth ? normalize(title).startsWith(normalize(kindName)) : normalize(kindName) === normalize(title));
   const typeLabel =
-    typeMeta && shownKind !== "otro" && normalize(typeMeta.label) !== normalize(title) && !RX_BABY_VISIT.test(normalize(title)) ? typeMeta.label : null;
+    kindName && shownKind !== "otro" && !repeats && !RX_BABY_VISIT.test(normalize(title)) ? kindName : null;
   const featured = variant === "featured";
   const muted = variant === "past";
   const countdown = !muted && date ? countdownLabel(date, now) : null;

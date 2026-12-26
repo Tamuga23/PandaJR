@@ -199,7 +199,7 @@ export function CallActions({
   const obPhone = (isPed ? careTeam.pedPhone : careTeam.obPhone)?.trim();
   const obName = (isPed ? careTeam.pedName : careTeam.obName)?.trim();
   const doctor = isPed ? "al pediatra" : `a ${whose} obstetra`;
-  const maps = hospitalMapsUrl(careTeam);
+  const maps = hospitalMapsUrl(careTeam, isPed);
   const needsEmergencyConfirm = showEmergency && !careTeam.emergencyNumber && !emergency.confident;
 
   const baseOrder: ActionKey[] = !obPhone

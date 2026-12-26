@@ -1,4 +1,5 @@
 import type { AgeParts, BabyAge, BabyProfile } from "@/lib/baby/age";
+import type { BabyPreset, Booking } from "@/lib/baby/due";
 import type { BabyToolId } from "@/lib/baby/tasks";
 import type { ShowToast } from "./ui";
 
@@ -18,7 +19,9 @@ export type BabyToolProps = {
   /** Abre otra herramienta del bebé. */
   open: (tool: BabyToolId) => void;
   /** Agenda una cita con el título y el tipo puestos. */
-  onBook: (preset: { title: string; type: "control" | "vacuna"; rawDate?: string }) => void;
+  onBook: (preset: BabyPreset) => void;
+  /** Citas de la agenda. */
+  bookings?: readonly Booking[];
   /** Lleva la pregunta a PandaIA. */
   onAsk: (question: string) => void;
   /** Abre «Ya nació» o la ficha del bebé. */

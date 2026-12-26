@@ -12,10 +12,10 @@ import { ListGroup, ListRow, Section } from "@/components/ui/List";
 import { CheckGlyph } from "@/components/ui/CheckGlyph";
 import { FIRST_AID, firstAidById, type FirstAid, type FirstAidId } from "@/lib/baby/firstAid";
 import { MOM_SIGNS, MOM_SRC, momSignCopy } from "@/lib/baby/postpartum";
-import { breathingAdvice, dangerSignsFor, DANGER_SRC, LEVEL_LABEL, signsFor, symptomsFor, triage, type SymptomGuide } from "@/lib/baby/symptoms";
+import { breathingAdvice, dangerSignsFor, DANGER_SRC, homeFor, LEVEL_LABEL, levelByAge, signsFor, symptomsFor, triage, WHILE_GOING, type SymptomGuide } from "@/lib/baby/symptoms";
 import { nowMs } from "@/lib/baby/store";
 import type { BabyToolProps } from "./types";
-import { Bullets, btnOutline, btnPrimary, btnQuiet, btnSage, cx, focusRing, insetFocus, Segmented, Sheet, SourceList, Steps, Verdict } from "./ui";
+import { Bullets, btnOutline, btnPlain, btnPrimary, btnQuiet, btnSage, cx, focusRing, insetFocus, Segmented, Sheet, SourceList, Steps, Verdict } from "./ui";
 
 /* --------------------------------- Síntomas --------------------------------- */
 
@@ -42,7 +42,7 @@ export function SymptomsView({ age, isMom, onAsk, initial, initialPerson = "bebe
 
   if (aid) return <div ref={topRef} className="scroll-mt-24"><FirstAidDetail aid={firstAidById(aid)} onBack={() => { goTop(); setAid(null); }} onNext={(id) => { goTop(); setAid(id); }} /></div>;
   if (breaths) return <div ref={topRef} className="scroll-mt-24"><BreathCounter ageDays={days} onBack={() => { goTop(); setBreaths(false); }} /></div>;
-  if (symptom) return <div ref={topRef} className="scroll-mt-24"><SymptomDetail key={symptom.id} guide={symptom} month={month} onBack={() => { goTop(); setSymptom(null); }} onBreaths={() => { goTop(); setBreaths(true); }} onAsk={onAsk} /></div>;
+  if (symptom) return <div ref={topRef} className="scroll-mt-24"><SymptomDetail key={symptom.id} guide={symptom} month={month} days={days} onBack={() => { goTop(); setSymptom(null); }} onBreaths={() => { goTop(); setBreaths(true); }} onAsk={onAsk} /></div>;
 
   return (
     <div ref={topRef} className="flex scroll-mt-24 flex-col gap-7 pb-6">
@@ -86,14 +86,15 @@ export function SymptomsView({ age, isMom, onAsk, initial, initialPerson = "bebe
 }
 
 function BackRow({ onBack, label = "Volver a Síntomas" }: { onBack: () => void; label?: string }) {
-  return <button type="button" onClick={onBack} className={`${btnQuiet} -ms-3 text-ink-muted`}><ArrowLeft size={16} aria-hidden="true" /> {label}</button>;
+  return <button type="button" onClick={onBack} className={`${btnPlain} -ms-3`}><ArrowLeft size={16} aria-hidden="true" /> {label}</button>;
 }
 
-function SymptomDetail({ guide, month, onBack, onBreaths, onAsk }: { guide: SymptomGuide; month: number; onBack: () => void; onBreaths: () => void; onAsk: (q: string) => void }) {
+function SymptomDetail({ guide, month, days, onBack, onBreaths, onAsk }: { guide: SymptomGuide; month: number; days: number; onBack: () => void; onBreaths: () => void; onAsk: (q: string) => void }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
   const [none, setNone] = useState(false);
   const { red, today } = signsFor(guide, month);
-  const level = triage(guide, month, ticked, none);
+  const level = triage(guide, { month, days }, ticked, none);
+  const byAge = levelByAge(guide, days);
   const toggle = (id: string) => {
     setNone(false);
     setTicked((t) => {
@@ -104,6 +105,7 @@ function SymptomDetail({ guide, month, onBack, onBreaths, onAsk }: { guide: Symp
     });
   };
   const chosen = [...red, ...today].filter((s) => ticked.has(s.id)).map((s) => s.text.toLowerCase());
+  const why = byAge && byAge.level === level ? byAge.why : level === "home" ? "Con lo que marcaste. Si aparece algo de la lista, o lo ves mal, vuelve aquí." : level === "today" ? "Con lo que marcaste. Si aparece una señal de urgencia, no esperes a que te conteste." : undefined;
   return (
     <div className="flex flex-col gap-6 pb-6">
       <div>
@@ -139,16 +141,21 @@ function SymptomDetail({ guide, month, onBack, onBreaths, onAsk }: { guide: Symp
       {/* El resultado se anuncia al marcar; las llamadas van dentro, antes que cualquier otro texto. */}
       <div className="sticky bottom-0 -mx-[var(--gutter)] bg-[var(--sheet-bg,var(--ground))] px-[var(--gutter)] py-2 empty:hidden">
         {level && (
-          <Verdict level={level} title={LEVEL_LABEL[level]} text={level === "home" ? "Con lo que marcaste. Si aparece algo de la lista, o lo ves mal, vuelve aquí." : undefined}>
+          <Verdict level={level} title={LEVEL_LABEL[level]} text={why}>
             {level === "red" && <EmergencyCallLink />}
             {level === "today" && <PediatricianCallLink />}
           </Verdict>
         )}
       </div>
 
-      <Section as="h3" size="md" title={level === "red" ? "Mientras llegan" : "Qué hacer en casa"}><Bullets items={guide.home} /></Section>
+      <Section as="h3" size="md" title={level === "red" ? "Mientras salen" : level === "today" ? "Mientras hablas con el pediatra" : level === "home" ? "Qué hacer en casa" : "Si no ves nada de esa lista"}>
+        <Bullets items={level === "red" ? WHILE_GOING : homeFor(guide, month)} />
+      </Section>
       {guide.avoid && <Section as="h3" size="md" title="No hagas esto"><Bullets tone="avoid" items={guide.avoid} /></Section>}
-      <button type="button" onClick={() => onAsk(`${guide.title}. ${chosen.length ? `Marqué: ${chosen.join("; ")}.` : "No marqué ninguna señal de alarma."} ¿Qué más debería mirar y qué le digo al pediatra?`)} className={`${btnQuiet} -ms-3 self-start`}>Preguntarle a PandaIA</button>
+      {/* Con una urgencia no se manda a conversar: se llama. */}
+      {level !== "red" && (
+        <button type="button" onClick={() => onAsk(`${guide.title}. ${chosen.length ? `Marqué: ${chosen.join("; ")}. ` : none ? "Revisé la lista de señales y no tiene ninguna. " : ""}¿Qué más debería mirar y qué le digo al pediatra?`)} className={`${btnQuiet} -ms-3 self-start`}>Preguntarle a PandaIA</button>
+      )}
       <SourceList ids={guide.src} />
     </div>
   );
@@ -166,8 +173,7 @@ export function BabySymptomsSheet({ onClose, initialPerson, initial, ...p }: Pic
 /* ------------------------------ Primeros auxilios ------------------------------ */
 
 export function FirstAidView({ baby }: Pick<BabyToolProps, "baby">) {
-  const [open, setOpen] = useState<FirstAidId | "respirar" | null>(null);
-  if (open === "respirar") return <BreathCounter ageDays={0} onBack={() => setOpen(null)} backLabel="Volver a Primeros auxilios" />;
+  const [open, setOpen] = useState<FirstAidId | null>(null);
   if (open) return <FirstAidDetail aid={firstAidById(open)} onBack={() => setOpen(null)} onNext={setOpen} backLabel="Volver a Primeros auxilios" />;
   return (
     <div className="flex flex-col gap-7 pb-10">
@@ -183,7 +189,7 @@ export function FirstAidView({ baby }: Pick<BabyToolProps, "baby">) {
           </li>
         ))}
       </ul>
-      <p className="text-body text-ink">{baby ? "Practíquenlo" : "Antes de que nazca, practíquenlo"} los dos con un muñeco, y busquen un curso con maniquí en la Cruz Roja, los bomberos o su hospital. Leerlo una vez no basta.</p>
+      <p className="text-body text-ink">{baby ? "Practíquenlo" : "Antes de que nazca, practíquenlo"} los dos con un muñeco, y busquen un curso con maniquí en la Cruz Blanca, los bomberos o su hospital. Leerlo una vez no basta.</p>
       <SourceList ids={["aha-2025", "aap", "aap-fiebre-guia"]} />
     </div>
   );
@@ -263,7 +269,7 @@ function Metronome() {
 const COUNT_MS = 60_000;
 
 /** Un minuto entero, tocando cada vez que sube la barriga. El AIEPI pide el minuto completo: no se multiplica. */
-export function BreathCounter({ ageDays, onBack, backLabel }: { ageDays: number; onBack: () => void; backLabel?: string }) {
+export function BreathCounter({ ageDays, onBack }: { ageDays: number; onBack: () => void }) {
   const [start, setStart] = useState<number | null>(null);
   const [now, setNow] = useState(0);
   const [count, setCount] = useState(0);
@@ -290,7 +296,7 @@ export function BreathCounter({ ageDays, onBack, backLabel }: { ageDays: number;
   return (
     <div className="flex flex-col gap-6 pb-10">
       <div>
-        <BackRow onBack={onBack} label={backLabel} />
+        <BackRow onBack={onBack} />
         <h3 data-title tabIndex={-1} className="mt-1 font-display text-title text-ink outline-none">Contar sus respiraciones</h3>
         <p className="mt-1 text-body text-ink">Con él tranquilo o dormido, levántale la camisa. Toca el botón cada vez que sube la barriga, durante un minuto entero.</p>
       </div>

@@ -19,7 +19,7 @@ export const STAGE_GUIDE: Record<StageId, StageGuide> = {
     forDad: "Hazte cargo de los pañales y anótalos: los mojados dicen si está comiendo bien. Uno el primer día, dos el segundo, tres el tercero; desde el quinto, 6 o más.",
     forMom: "Ofrécele el pecho cada vez que busque, sin esperar a que llore. Si duele toda la toma o no se agarra, pide que te ayuden antes de salir del hospital.",
     together: "Antes del alta pregunten tres cosas: cómo limpiar el ombligo, si ya le pusieron la BCG y la vitamina K, y qué día es su primer control (entre los 3 y los 7 días).",
-    watch: "Ve a urgencias si no quiere comer, si cuesta despertarlo, si el color amarillo baja del ombligo o si tiene 38 °C o más.",
+    watch: "Ve a urgencias si no quiere comer, si cuesta despertarlo, si el color amarillo baja del ombligo o si tiene 38\u00a0°C o más.",
     src: ["minsa-144", "minsa-146", "aap-fiebre", "aap"],
   },
   s2: {
@@ -27,7 +27,7 @@ export const STAGE_GUIDE: Record<StageId, StageGuide> = {
     forDad: "Toma un turno fijo de noche: cámbialo, sácale los gases y acuéstalo boca arriba en su cuna. Así ella duerme un tramo seguido, que es lo que más ayuda a recuperarse.",
     forMom: "El sangrado debe ir a menos. Si empapas una toalla en una hora o salen coágulos más grandes que un huevo, vayan a urgencias.",
     together: "Acepten a quien venga a cocinar o a lavar, y digan que no a quien esté enfermo. Todos se lavan las manos antes de cargarlo.",
-    watch: "Fiebre de 38 °C o más es urgencia a esta edad, aunque se vea bien.",
+    watch: "Fiebre de 38\u00a0°C o más es urgencia a esta edad, aunque se vea bien.",
     src: ["aap-fiebre", "cdc-mama", "aap"],
   },
   m1: {
@@ -41,7 +41,7 @@ export const STAGE_GUIDE: Record<StageId, StageGuide> = {
   m2: {
     now: "Aparece la sonrisa que responde a la tuya. Hace ruidos que no son llanto, reacciona a los sonidos fuertes y abre las manos por momentos.",
     forDad: "Lleva tú la cita de las vacunas: a los 2 meses toca el primer grupo grande. Deja libre la tarde, porque puede estar molesto y querer que lo carguen.",
-    forMom: "Si vuelves pronto al trabajo, empieza a guardar leche un par de semanas antes: 4 horas fuera del refrigerador si no pasa de 25 °C, 4 días dentro.",
+    forMom: "Si vuelves pronto al trabajo, empieza a guardar leche un par de semanas antes: 4 horas fuera del refrigerador si no pasa de 25\u00a0°C, 4 días dentro.",
     together: "Conversen con él por turnos: hace un ruido, le responden y esperan. Así empieza a aprender a hablar.",
     watch: "Si no reacciona a los ruidos fuertes o no te mira a la cara, dilo en el control de los 2 meses.",
     src: ["cdc-hitos", "minsa-vacunas", "cdc-leche"],

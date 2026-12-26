@@ -4,23 +4,32 @@
 
 import React, { useId, useState } from "react";
 import { Check, Droplets, Repeat, Square } from "lucide-react";
-import { EmergencyCallLink } from "@/components/CallActions";
+import { EmergencyCallLink, PediatricianCallLink } from "@/components/CallActions";
 import type { AgeParts } from "@/lib/baby/age";
 import {
-  describe, durationMs, FORGOTTEN_MS, formatSpan, isMilk, lastOf, medStatus, nextSide, running, SIDE_LABEL, STOOL,
-  type FeedMethod, type LogEntry, type Med, type Milk, type StoolColor,
+  describe, durationMs, FORGOTTEN_MS, formatSpan, isMilk, lastOf, medStatus, nextSide, running, SIDE_LABEL, STOOL, stoolConcern,
+  type FeedMethod, type LogEntry, type Med, type Milk, type StoolColor, type StoolConcern,
 } from "@/lib/baby/log";
 import { addLog, newId, nowMs, removeLog, tellPartner, updateLog } from "@/lib/baby/store";
 import { tempAdvice, TEMP_SITE_LABEL, type TempSite } from "@/lib/baby/symptoms";
-import { btnOutline, btnPrimary, btnQuiet, btnSage, Choice, clock, cx, field, focusRing, helpClass, labelClass, Segmented, Sheet, Stepper, Verdict, WhenField, type ShowToast } from "./ui";
+import { btnOutline, btnPrimary, btnQuiet, btnSage, Choice, cx, dot, field, focusRing, helpClass, labelClass, Segmented, Sheet, Stepper, Verdict, WhenField, whenText, type ShowToast } from "./ui";
 
 type SheetProps = { entries: readonly LogEntry[]; now: number; onClose: () => void; showToast: ShowToast };
 
-/** Anota y ofrece deshacer. */
-export function logAndToast(e: Omit<LogEntry, "id">, message: string, showToast: ShowToast): void {
+/** Anota y devuelve cómo avisarlo (con deshacer). Con una alarma en pantalla se avisa al cerrar: el aviso taparía la llamada. */
+function logQuietly(e: Omit<LogEntry, "id">, message: string, showToast: ShowToast): () => void {
   const id = newId();
   void addLog(e, id);
-  showToast(message, () => removeLog({ ...e, id }));
+  return () => showToast(message, () => removeLog({ ...e, id }));
+}
+/** Anota y ofrece deshacer. */
+export function logAndToast(e: Omit<LogEntry, "id">, message: string, showToast: ShowToast): void {
+  logQuietly(e, message, showToast)();
+}
+
+/** A quién llamar según lo que salió. */
+export function VerdictCall({ level }: { level: "red" | "today" | "home" }) {
+  return level === "red" ? <EmergencyCallLink /> : level === "today" ? <PediatricianCallLink /> : null;
 }
 
 const bigChoice = (on = false) =>
@@ -55,7 +64,7 @@ export function FeedSheet({ entries, now, onClose, showToast, month, feeding }: 
       return (
         <Sheet
           title="¿Se les olvidó pararla?"
-          description={`Esta toma empezó a las ${clock(active.at)}`}
+          description={`Esta toma empezó ${whenText(active.at, now)}`}
           onClose={onClose}
           footer={
             <button
@@ -81,7 +90,7 @@ export function FeedSheet({ entries, now, onClose, showToast, month, feeding }: 
       onClose();
     };
     return (
-      <Sheet title="Tomando pecho" description={`Empezó a las ${clock(active.at)}`} onClose={onClose}>
+      <Sheet title="Tomando pecho" description={`Empezó ${whenText(active.at, now)}`} onClose={onClose}>
         <p className="text-center font-display text-display text-ink tabular-nums" aria-live="off">{formatSpan(durationMs(active, now))}</p>
         <p className="mt-1 text-center text-body text-ink-muted">{active.side === "ambos" ? `Los dos lados. Ahora, el ${SIDE_LABEL[active.lastSide ?? "der"].toLowerCase()}` : `Lado ${SIDE_LABEL[active.side ?? "izq"].toLowerCase()}`}</p>
         <div className="mt-5 flex flex-col gap-3">
@@ -133,7 +142,7 @@ export function FeedSheet({ entries, now, onClose, showToast, month, feeding }: 
   return (
     <Sheet
       title="Toma"
-      description={last ? `La última, ${describe(last, now).title.toLowerCase()} a las ${clock(last.at)}` : undefined}
+      description={last ? `La última, ${describe(last, now).title.toLowerCase()} ${whenText(last.at, now)}` : undefined}
       onClose={onClose}
       footer={
         method === "biberon" ? <button type="button" onClick={saveBottle} className={`${btnPrimary} w-full`}>Guardar</button>
@@ -193,25 +202,35 @@ export function FeedSheet({ entries, now, onClose, showToast, month, feeding }: 
 
 /* ----------------------------------- Pañal ----------------------------------- */
 
-export function DiaperSheet({ onClose, showToast }: Omit<SheetProps, "entries" | "now">) {
+export function DiaperSheet({ ageDays, onClose, showToast }: Omit<SheetProps, "entries" | "now"> & { ageDays: number }) {
   const [when, setWhen] = useState(() => Date.now());
   const [dirty, setDirty] = useState<null | { wet: boolean }>(null);
   const [showWhen, setShowWhen] = useState(false);
-  const [alert, setAlert] = useState<StoolColor | null>(null);
+  const [alert, setAlert] = useState<{ concern: StoolConcern; announce: () => void } | null>(null);
 
   const save = (e: { wet?: boolean; dirty?: boolean; color?: StoolColor }) => {
-    logAndToast({ kind: "diaper", at: when, ...e }, e.dirty ? "Pañal sucio anotado" : "Pañal mojado anotado", showToast);
+    const announce = logQuietly({ kind: "diaper", at: when, ...e }, e.dirty ? "Pañal sucio anotado" : "Pañal mojado anotado", showToast);
     // Un color que preocupa se dice aquí mismo, antes de cerrar.
-    if (e.color && STOOL[e.color].level) setAlert(e.color);
-    else onClose();
+    const concern = stoolConcern(e.color, ageDays);
+    if (concern) {
+      setAlert({ concern, announce });
+      return;
+    }
+    onClose();
+    announce();
   };
 
   if (alert) {
+    const done = () => {
+      onClose();
+      alert.announce();
+    };
     return (
-      <Sheet title="Ese color hay que verlo" onClose={onClose}>
-        <Verdict level={STOOL[alert].level!} title={`Popó ${STOOL[alert].label.toLowerCase()}`} text={STOOL[alert].note} />
-        <EmergencyCallLink className="mt-4" />
-        <button type="button" onClick={onClose} className={`${btnOutline} mt-3 w-full`}>Entendido</button>
+      <Sheet title="Ese color hay que verlo" description="Quedó anotado" onClose={done}>
+        <Verdict level={alert.concern.level} title={alert.concern.title} text={alert.concern.text}>
+          <VerdictCall level={alert.concern.level} />
+        </Verdict>
+        <button type="button" onClick={done} className={`${btnOutline} mt-4 w-full`}>Entendido</button>
       </Sheet>
     );
   }
@@ -261,15 +280,36 @@ export function TempSheet({ age, onClose, showToast }: Omit<SheetProps, "entries
   const [text, setText] = useState("");
   const [site, setSite] = useState<TempSite>("axila");
   const [when, setWhen] = useState(() => Date.now());
+  const [announce, setAnnounce] = useState<(() => void) | null>(null);
   const id = useId();
   const temp = parseTemp(text);
   const advice = temp === null ? null : tempAdvice(age.days, temp, site);
   const save = () => {
-    if (temp === null) return;
-    logAndToast({ kind: "temp", tempC: temp, site, at: when }, `${temp.toFixed(1)} °C anotado`, showToast);
-    if (temp >= 38) tellPartner(`anotó ${temp.toFixed(1)} °C de temperatura`);
-    if (advice?.level !== "red") onClose();
+    if (temp === null || !advice) return;
+    const tell = logQuietly({ kind: "temp", tempC: temp, site, at: when }, `${temp.toFixed(1)} °C anotado`, showToast);
+    if (temp >= 38 || advice.level === "red") tellPartner(`anotó ${temp.toFixed(1)} °C de temperatura`);
+    // Con algo que atender, la hoja se queda en lo que hay que hacer.
+    if (advice.level !== "home") {
+      setAnnounce(() => tell);
+      return;
+    }
+    onClose();
+    tell();
   };
+  if (announce && advice && temp !== null) {
+    const done = () => {
+      onClose();
+      announce();
+    };
+    return (
+      <Sheet title={`${temp.toFixed(1)} °C`} description="Quedó anotado" onClose={done}>
+        <Verdict level={advice.level} title={advice.title} text={advice.text}>
+          <VerdictCall level={advice.level} />
+        </Verdict>
+        <button type="button" onClick={done} className={`${btnOutline} mt-4 w-full`}>Entendido</button>
+      </Sheet>
+    );
+  }
   return (
     <Sheet title="Temperatura" onClose={onClose} footer={<button type="button" disabled={temp === null} onClick={save} className={`${btnPrimary} w-full`}>Guardar</button>}>
       <div className="flex flex-col gap-5">
@@ -282,7 +322,7 @@ export function TempSheet({ age, onClose, showToast }: Omit<SheetProps, "entries
         {site === "oido" && age.months < 6 && <p className={helpClass}>Antes de los 6 meses el termómetro de oído no es confiable. Repítela en la axila o el recto.</p>}
         {advice && (
           <Verdict level={advice.level} title={advice.title} text={advice.text}>
-            {advice.level === "red" && <EmergencyCallLink />}
+            {advice.level !== "home" && <VerdictCall level={advice.level} />}
           </Verdict>
         )}
         <WhenField value={when} onChange={setWhen} />
@@ -293,7 +333,7 @@ export function TempSheet({ age, onClose, showToast }: Omit<SheetProps, "entries
 
 /* ---------------------------------- Medicina ---------------------------------- */
 
-export function MedDoseSheet({ meds, entries, now, onClose, showToast, onManage }: SheetProps & { meds: readonly Med[]; onManage: () => void }) {
+export function MedDoseSheet({ meds, entries, fresh, now, onClose, showToast, onManage }: SheetProps & { meds: readonly Med[]; /** Lo compartido está al día (o no hay vínculo). */ fresh: boolean; onManage: () => void }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const list = meds.filter((m) => !m.off);
   const give = (m: Med) => {
@@ -305,6 +345,8 @@ export function MedDoseSheet({ meds, entries, now, onClose, showToast, onManage 
       {list.length === 0 ? (
         <p className="text-body text-ink-muted">Primero anota la medicina con la dosis y cada cuánto, tal como la indicó el pediatra. Después, aquí solo marcas cuándo se la dan.</p>
       ) : (
+        <>
+        {!fresh && <p className="mb-4 rounded-2xl bg-surface-sunken px-4 py-3 text-body text-ink">Sin conexión no sabemos si tu pareja ya le dio una dosis. Pregúntale antes.</p>}
         <ul role="list" className="flex list-none flex-col divide-y divide-line p-0">
           {list.map((m) => {
             const st = medStatus(m, entries, now);
@@ -314,12 +356,12 @@ export function MedDoseSheet({ meds, entries, now, onClose, showToast, onManage 
                 <p className="text-body font-bold break-words text-ink">{m.name}</p>
                 <p className="text-body text-ink">{m.dose}{m.everyH ? `, cada ${m.everyH} horas` : ""}</p>
                 <p className="mt-0.5 text-meta text-ink-muted">
-                  {st.last ? `La última, a las ${clock(st.last.at)}${st.last.byName ? `, ${st.last.byName}` : ""}` : "Todavía no hay ninguna dosis anotada"}
+                  {st.last ? `La última, ${whenText(st.last.at, now)}${st.last.byName ? `, ${st.last.byName}` : ""}` : "Sin dosis anotadas en los últimos días"}
                 </p>
                 {st.tooSoon && confirm !== m.id && (
                   <div className="mt-3 rounded-2xl bg-terracotta-wash px-4 py-3">
                     <p className="text-body font-bold text-terracotta-ink">Todavía no toca</p>
-                    <p className="text-body text-ink">Faltan {formatSpan(wait)}. La siguiente, a las {clock(st.next!)}.</p>
+                    <p className="text-body text-ink">Faltan {formatSpan(wait)}. {dot(`La siguiente, ${whenText(st.next!, now)}`)}</p>
                     <button type="button" onClick={() => setConfirm(m.id)} className={`${btnQuiet} -ms-3 mt-1`}>El pediatra dijo que sí</button>
                   </div>
                 )}
@@ -332,6 +374,7 @@ export function MedDoseSheet({ meds, entries, now, onClose, showToast, onManage 
             );
           })}
         </ul>
+        </>
       )}
       <button type="button" onClick={onManage} className={`${btnOutline} mt-4 w-full`}>{list.length === 0 ? "Anotar una medicina" : "Ver todas las medicinas"}</button>
     </Sheet>
@@ -438,7 +481,7 @@ export function PastSleepSheet({ onClose, showToast }: Omit<SheetProps, "entries
     >
       <div className="flex flex-col gap-5">
         <Stepper label="Durmió" value={minutes} onChange={setMinutes} step={15} min={15} max={720} unit="min" />
-        <p className="-mt-3 text-center text-meta text-ink-muted">{formatSpan(minutes * 60_000)}, desde las {clock(end - minutes * 60_000)}</p>
+        <p className="-mt-3 text-center text-meta text-ink-muted">{formatSpan(minutes * 60_000)}: se durmió {whenText(end - minutes * 60_000, end)}</p>
         <WhenField label="¿A qué hora despertó?" value={end} onChange={setEnd} />
       </div>
     </Sheet>

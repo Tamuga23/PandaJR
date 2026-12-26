@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { babyAge, parseDay } from "../age";
-import { babyChips, babySystemPrompt, babyWelcome, DOSE_NOTE, givesDose, sanitizeBabyChat, stripDoses } from "../prompt";
+import { babyChips, babySystemPrompt, babyWelcome, DOSE_NOTE, givesDose, maskName, sanitizeBabyChat, stripDoses } from "../prompt";
 
 test("candado de dosis: quita lo que sea dosis y deja lo demás", () => {
   const bad = [
@@ -58,4 +58,12 @@ test("saludo y sugerencias a cualquier edad", () => {
     assert.equal(babyChips(age, false).length, 4);
     assert.doesNotMatch(babyWelcome(baby, age, true), /undefined| {2}/);
   }
+});
+
+test("el nombre del bebé no sale hacia el modelo", () => {
+  assert.equal(maskName("Mateo tiene fiebre y mateo no come", "Mateo José"), "mi bebé tiene fiebre y mi bebé no come");
+  assert.equal(maskName("Mateos no es él", "Mateo"), "Mateos no es él");
+  assert.equal(maskName("Leo está raro. ¿Leo más sobre eso? leo mucho", "Leo"), "mi bebé está raro. ¿mi bebé más sobre eso? leo mucho");
+  assert.equal(maskName("¿Íñigo come bien?", "Íñigo"), "¿mi bebé come bien?");
+  assert.equal(maskName("no come", undefined), "no come");
 });

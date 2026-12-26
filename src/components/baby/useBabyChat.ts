@@ -6,14 +6,15 @@ import { useMemo } from "react";
 import type { AgeParts, BabyAge, BabyProfile } from "@/lib/baby/age";
 import { growthDays, percentileLabel, withBirth, zScore } from "@/lib/baby/growth";
 import { NI_VACCINES } from "@/lib/baby/health";
-import { dayTotals, formatSpan, isMilk, lastOf, STOOL, type LogEntry } from "@/lib/baby/log";
+import { agoText, dayTotals, formatSpan, isMilk, lastOf, STOOL, type LogEntry } from "@/lib/baby/log";
 import { dueMilestones } from "@/lib/baby/milestones";
-import type { BabyChatContext } from "@/lib/baby/prompt";
+import { maskName, type BabyChatContext } from "@/lib/baby/prompt";
 import { toDone, toMeasurements, toMeds, toMilestoneMarks, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import { TEMP_SITE_LABEL } from "@/lib/baby/symptoms";
 import { formatKg } from "@/lib/baby/units";
+import { useCallTargets } from "@/lib/useCareTeam";
 
-const ago = (now: number, at: number) => `hace ${formatSpan(now - at)}`;
+const ago = (now: number, at: number) => agoText(now - at);
 
 /** Lo anotado, en frases cortas. Vacío si no anotan: el modelo no debe suponer nada de un silencio. */
 export function logLines(entries: readonly LogEntry[], now: number): string[] {
@@ -43,6 +44,8 @@ export function useBabyChatContext(baby: BabyProfile | null, age: BabyAge | null
   const on = active && !!baby;
   const { entries } = useBabyLog(clockNow, 3, on);
   const { byDoc } = useBabyDocs(["baby_growth", "baby_vaccines", "baby_meds", "baby_milestones"], on);
+  const { defaults } = useCallTargets();
+  const nica = defaults.country === null || defaults.country === "NI";
   return useMemo(() => {
     if (!baby || !age) return null;
     const now = clockNow.getTime();
@@ -60,12 +63,12 @@ export function useBabyChatContext(baby: BabyProfile | null, age: BabyAge | null
       sex: baby.sex,
       feeding: baby.feeding,
       delivery: baby.delivery,
-      notes: baby.notes,
+      notes: baby.notes && maskName(baby.notes, baby.name),
       weight: w ? `${formatKg(w.weightG!)}${w.id === "nacimiento" ? " al nacer" : `, ${when === 0 ? "hoy" : `hace ${when} ${when === 1 ? "día" : "días"}`}`}${z !== null ? ` (${percentileLabel(z).toLowerCase()} de la OMS)` : ""}` : undefined,
       log: logLines(entries, now),
-      vaccinesMissing: NI_VACCINES.filter((v) => v.month <= age.months && !vaccines[v.id]).map((v) => v.name),
+      vaccinesMissing: !nica ? [] : NI_VACCINES.filter((v) => v.month <= age.months && !vaccines[v.id]).map((v) => v.name),
       meds: toMeds(byDoc.baby_meds).filter((m) => !m.off).map((m) => m.name),
       notYet: dueMilestones(care.months).flatMap((g) => g.items.filter((i) => marks[i.id]?.mark === "todavia").map((i) => i.text)),
     };
-  }, [baby, age, care, clockNow, entries, byDoc]);
+  }, [baby, age, care, clockNow, entries, byDoc, nica]);
 }

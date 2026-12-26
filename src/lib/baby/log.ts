@@ -42,14 +42,32 @@ export type LogEntry = {
 
 export const KIND_LABEL: Record<LogKind, string> = { feed: "Toma", diaper: "Pañal", sleep: "Sueño", temp: "Temperatura", med: "Medicina", pump: "Extracción" };
 export const SIDE_LABEL: Record<Side, string> = { izq: "Izquierdo", der: "Derecho", ambos: "Los dos" };
-export const STOOL: Record<StoolColor, { label: string; swatch: string; note?: string; level?: "red" | "today" }> = {
+export const STOOL: Record<StoolColor, { label: string; swatch: string }> = {
   amarillo: { label: "Amarillo", swatch: "#c9a13b" },
   verde: { label: "Verde", swatch: "#6d7b3a" },
   cafe: { label: "Café", swatch: "#7a5636" },
-  meconio: { label: "Negro", swatch: "#2b2622", note: "Negro y pegajoso es normal los primeros 3 días. Después de la primera semana puede ser sangre: que lo vean hoy." },
-  rojo: { label: "Rojo", swatch: "#a03a2c", level: "red", note: "Puede ser sangre. Guarda el pañal o tómale una foto y ve a urgencias." },
-  blanco: { label: "Blanco o gris", swatch: "#d8d2c6", level: "today", note: "Puede ser el hígado, y el tiempo importa. Tómale una foto y llama hoy al pediatra." },
+  meconio: { label: "Negro", swatch: "#2b2622" },
+  rojo: { label: "Rojo", swatch: "#a03a2c" },
+  blanco: { label: "Blanco o gris", swatch: "#d8d2c6" },
 };
+
+export type StoolConcern = { level: "red" | "today"; title: string; text: string };
+/** Qué hacer con un color de popó a su edad. null: no preocupa. */
+export function stoolConcern(color: StoolColor | undefined, ageDays: number): StoolConcern | null {
+  if (color === "blanco") return { level: "today", title: "Popó blanco o gris", text: "Puede ser el hígado, y el tiempo importa. Tómale una foto y llama hoy al pediatra." };
+  if (color === "rojo") {
+    return {
+      level: "red",
+      title: "Popó rojo",
+      text: `Puede ser sangre. Guarda el pañal o tómale una foto y ve a urgencias.${ageDays >= 180 ? " Si comió remolacha u otra cosa roja y está contento, puede ser eso: llama al pediatra y cuéntaselo." : ""}`,
+    };
+  }
+  // Negro y pegajoso es meconio, lo normal de los primeros días.
+  if (color === "meconio" && ageDays > 7) {
+    return { level: "today", title: "Popó negro", text: `Pasada la primera semana puede ser sangre: que lo vean hoy.${ageDays >= 60 ? " Si toma gotas de hierro puede ser por eso; pregúntalo igual." : ""}` };
+  }
+  return null;
+}
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -94,6 +112,9 @@ export function formatSpan(ms: number): string {
   const m = min % 60;
   return m ? `${h} h ${String(m).padStart(2, "0")} min` : `${h} h`;
 }
+
+/** Cuánto hace: «hace 2 h», o «ahora mismo» si no llega al minuto. */
+export const agoText = (ms: number): string => (ms < MIN ? "ahora mismo" : `hace ${formatSpan(ms)}`);
 
 /** Parte de un sueño que cae entre dos instantes (para repartir la noche entre dos días). */
 function overlap(e: LogEntry, from: number, to: number, now: number): number {
@@ -141,7 +162,7 @@ export function expectedWet(ageDays: number): number {
   return ageDays >= 4 ? 6 : Math.max(1, ageDays + 1);
 }
 
-export type LogAlert = { id: string; level: "red" | "today" | "info"; title: string; text: string };
+export type LogAlert = { id: string; level: "red" | "today"; title: string; text: string };
 
 /**
  * Avisos a partir de lo anotado. Solo para las primeras semanas en tomas y pañales, y solo si hay costumbre de
@@ -149,12 +170,18 @@ export type LogAlert = { id: string; level: "red" | "today" | "info"; title: str
  */
 export function logAlerts(entries: readonly LogEntry[], ageDays: number, now: number): LogAlert[] {
   const out: LogAlert[] = [];
-  const since = (h: number) => entries.filter((e) => e.at > now - h * HOUR && e.at <= now);
+  // `now` puede ir unos segundos atrás de lo recién anotado, y los relojes de los dos teléfonos no son iguales.
+  const since = (h: number) => entries.filter((e) => e.at > now - h * HOUR && e.at <= now + 10 * MIN);
 
-  const stool = lastOf(since(24), "diaper", (e) => !!e.color && !!STOOL[e.color].level);
-  if (stool?.color) out.push({ id: `popo-${stool.id}`, level: STOOL[stool.color].level!, title: `Popó ${STOOL[stool.color].label.toLowerCase()}`, text: STOOL[stool.color].note! });
-  const black = lastOf(since(24), "diaper", (e) => e.color === "meconio");
-  if (black && ageDays > 7) out.push({ id: `popo-${black.id}`, level: "today", title: "Popó negro", text: STOOL.meconio.note! });
+  // Cada color que preocupa se dice una vez, aunque haya varios pañales iguales.
+  const seen = new Set<StoolColor>();
+  for (const e of since(24).filter((x) => x.kind === "diaper").sort(newestFirst)) {
+    const c = stoolConcern(e.color, ageDays);
+    if (!c || !e.color || seen.has(e.color)) continue;
+    seen.add(e.color);
+    out.push({ id: `popo-${e.id}`, ...c });
+  }
+  out.sort((a, b) => Number(b.level === "red") - Number(a.level === "red"));
 
   if (ageDays < 28) {
     const feeds = since(36).filter(isMilk);

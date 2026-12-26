@@ -2,39 +2,21 @@
 
 /** En la Agenda, con el bebé en casa: las vacunas y los controles de su edad que todavía no tienen cita. */
 
-import React, { useMemo } from "react";
+import React from "react";
 import { CalendarPlus, Stethoscope, Syringe } from "lucide-react";
 import { ListGroup, ListRow, RowButton, Section } from "@/components/ui/List";
-import { dayKey } from "@/lib/baby/age";
-import { CHECKUPS, checkupWindow, daysTo, doseDate } from "@/lib/baby/health";
+import { dueRows, presetFor, type BabyPreset, type Booking } from "@/lib/baby/due";
 import { toDone, useBabyDocs, useClock } from "@/lib/baby/store";
-import { dueRows } from "./BabyToday";
+import { useNicaSchedule } from "./BabyToday";
 
-export type BabyPreset = { title: string; type: "control" | "vacuna"; rawDate?: string };
-
-const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-
-/** Con qué se prellena «Nueva cita» para una fila de «lo que toca». Los mismos títulos que Vacunas y Controles. */
-export function presetFor(id: string, birthDate: string, today: Date): BabyPreset | null {
-  if (id.startsWith("v")) {
-    const month = Number(id.slice(1));
-    if (!month) return null; // la BCG se pone en el hospital
-    const due = doseDate(birthDate, month);
-    return { title: `Vacunas del bebé: ${month === 12 ? "12 meses (1 año)" : `${month} meses`}`, type: "vacuna", ...(due && daysTo(due, today) > 0 ? { rawDate: dayKey(due) } : {}) };
-  }
-  const c = CHECKUPS.find((x) => x.id === id);
-  const w = c && checkupWindow(birthDate, c);
-  return c ? { title: `Control del bebé: ${c.label}`, type: "control", ...(w && daysTo(w.from, today) > 0 ? { rawDate: dayKey(w.from) } : {}) } : null;
-}
-
-export function BabyAgendaSuggestions({ birthDate, titles, onNew }: { birthDate: string; /** Títulos de las citas que ya están en la agenda. */ titles: readonly string[]; onNew: (preset: BabyPreset) => void }) {
+export function BabyAgendaSuggestions({ birthDate, bookings, onNew }: { birthDate: string; bookings: readonly Booking[]; onNew: (preset: BabyPreset) => void }) {
   const today = useClock(3_600_000);
   const { byDoc, status } = useBabyDocs(["baby_vaccines", "baby_checkups"]);
-  const booked = useMemo(() => new Set(titles.map(norm)), [titles]);
+  const vaccineSchedule = useNicaSchedule();
   if (status === "loading" || status === "error") return null;
-  const rows = dueRows(birthDate, { vaccines: toDone(byDoc.baby_vaccines), checkups: toDone(byDoc.baby_checkups) }, today).flatMap((r) => {
-    const preset = presetFor(r.id, birthDate, today);
-    return preset && !booked.has(norm(preset.title)) ? [{ ...r, preset }] : [];
+  const rows = dueRows(birthDate, { vaccines: toDone(byDoc.baby_vaccines), checkups: toDone(byDoc.baby_checkups) }, today, { vaccineSchedule, bookings }).flatMap((r) => {
+    const preset = r.booked ? null : presetFor(r.id, birthDate, today);
+    return preset ? [{ ...r, preset }] : [];
   });
   if (rows.length === 0) return null;
   return (

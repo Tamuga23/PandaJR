@@ -12,6 +12,7 @@ import {
   AFTER_VACCINE, CHECKUP_BRING, CHECKUP_SRC, checkupStatus, checkupWindow, CHECKUPS, daysTo, doseDate, doseStatus,
   EXTRA_VACCINES, NI_VACCINES, VACCINE_SRC, vaccineGroups, type Checkup, type DoseStatus, type VaccineDose,
 } from "@/lib/baby/health";
+import { relativeDay } from "@/lib/baby/due";
 import { formatSpan, medStatus, type Med } from "@/lib/baby/log";
 import {
   newId, patchItem, putItem, readItem, restoreItem, tellPartner, toDone, toExtraVaccines, toMeasurements, toMeds, toMilestoneMarks,
@@ -19,16 +20,7 @@ import {
 } from "@/lib/baby/store";
 import { buildSummary } from "@/lib/baby/summary";
 import type { BabyToolProps } from "./types";
-import { Bullets, btnOutline, btnPrimary, btnQuiet, Choice, clock, cx, field, helpClass, insetFocus, labelClass, Sheet, shortDate, SourceList, StatusNote, type ShowToast } from "./ui";
-
-/** «Toca hoy», «En 12 días», «Hace 3 semanas»… */
-export function relativeDay(date: Date, today: Date): string {
-  const d = daysTo(date, today);
-  if (d === 0) return "hoy";
-  const n = Math.abs(d);
-  const span = n < 14 ? `${n} ${n === 1 ? "día" : "días"}` : n < 61 ? `${Math.round(n / 7)} semanas` : `${Math.round(n / 30.4)} meses`;
-  return d > 0 ? `en ${span}` : `hace ${span}`;
-}
+import { Bullets, btnOutline, btnPrimary, btnQuiet, Choice, cx, dot, field, helpClass, insetFocus, labelClass, Sheet, shortDate, SourceList, StatusNote, whenText, type ShowToast } from "./ui";
 
 const STATUS_TEXT: Record<DoseStatus, string> = { done: "Puestas", now: "Toca ahora", late: "Atrasada", soon: "Pronto", later: "" };
 
@@ -46,7 +38,7 @@ export function VaccinesView({ baby, age, showToast, onBook, active }: BabyToolP
   const done = useMemo(() => toDone(byDoc.baby_vaccines), [byDoc]);
   const extra = useMemo(() => toExtraVaccines(byDoc.baby_vaccines), [byDoc]);
   const { defaults } = useCallTargets();
-  // Sin país conocido se muestra el de Nicaragua, dicho con su nombre: la tarjeta del bebé manda.
+  // Sin país conocido se muestra el de Nicaragua, dicho con su nombre: la tarjeta del bebé manda (como useNicaSchedule).
   const other = defaults.country !== null && defaults.country !== "NI";
   const [dose, setDose] = useState<VaccineDose | null>(null);
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
@@ -83,7 +75,7 @@ export function VaccinesView({ baby, age, showToast, onBook, active }: BabyToolP
             as="h3"
             size="md"
             title={g.label}
-            description={due ? (allDone ? `Completas` : `${g.month === 0 ? "En el hospital" : `Desde el ${shortDate(due, today)}`}, ${relativeDay(due, today)}`) : g.month === 0 ? "En el hospital, antes del alta" : undefined}
+            description={due ? (allDone ? undefined : `${g.month === 0 ? "En el hospital" : `Desde el ${shortDate(due, today)}`}, ${relativeDay(due, today)}`) : g.month === 0 ? "En el hospital, antes del alta" : undefined}
             action={baby ? <StatusTag status={st} done="Completas" /> : undefined}
           >
             <ListGroup edges>
@@ -364,7 +356,7 @@ export function MedsView({ baby, showToast, active }: BabyToolProps) {
                   <>
                     {m.dose}{m.everyH ? `, cada ${m.everyH} horas` : ""}
                     <br />
-                    {m.off ? "Terminada" : st.last ? `Última a las ${clock(st.last.at)}${st.next ? (st.next > now ? `. La siguiente, en ${formatSpan(st.next - now)}` : ". Ya puede tocar la siguiente") : ""}` : "Sin dosis anotadas en los últimos días"}
+                    {m.off ? "Terminada" : st.last ? `${dot(`Última ${whenText(st.last.at, now)}`)}${st.next ? (st.next > now ? ` La siguiente, en ${formatSpan(st.next - now)}` : " Ya puede tocar la siguiente") : ""}` : "Sin dosis anotadas en los últimos días"}
                   </>
                 }
                 trailing="chevron"

@@ -12,16 +12,17 @@ import { GrowingPlant } from "@/components/GrowingPlant";
 import { BotanicalRule, ListGroup, ListRow, RowButton, Section, SectionAction } from "@/components/ui/List";
 import { CheckGlyph } from "@/components/ui/CheckGlyph";
 import { activityOfDay } from "@/lib/baby/activities";
+import { useCallTargets } from "@/lib/useCareTeam";
 import { ageLabel, dayKey, LAST_GUIDE_MONTH, stageForAge, type AgeParts, type BabyAge, type BabyProfile } from "@/lib/baby/age";
 import { feedingBandFor, sleepBandFor } from "@/lib/baby/guide";
-import { CHECKUPS, checkupStatus, checkupWindow, doseDate, doseStatus, vaccineGroups } from "@/lib/baby/health";
+import { dueRows, type Booking } from "@/lib/baby/due";
 import { dayTotals, formatSpan, logAlerts } from "@/lib/baby/log";
 import { milestoneGroupFor } from "@/lib/baby/milestones";
 import { STAGE_GUIDE } from "@/lib/baby/stages";
 import { putItem, readItem, restoreItem, toDone, toMeds, toMilestoneMarks, toPlayed, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import { babyTasksFor, type BabyTask } from "@/lib/baby/tasks";
 import { ActivityBody, markPlayed } from "./DevelopmentView";
-import { relativeDay } from "./HealthViews";
+import { VerdictCall } from "./LogSheets";
 import { QuickLog } from "./QuickLog";
 import { StageAdvice } from "./TopicViews";
 import type { BabyToolId } from "./types";
@@ -44,6 +45,7 @@ export function BabyToday({
   onEditBaby,
   nextEvent,
   onOpenEvent,
+  bookings,
   momCard,
   active,
 }: {
@@ -57,6 +59,8 @@ export function BabyToday({
   onEditBaby: () => void;
   nextEvent: NextEvent;
   onOpenEvent: () => void;
+  /** Citas de la agenda: lo que ya tiene cita no se pide otra vez. */
+  bookings?: readonly Booking[];
   /** «¿Cómo se siente mamá?» (la misma tarjeta del embarazo). */
   momCard?: React.ReactNode;
   active: boolean;
@@ -71,6 +75,8 @@ export function BabyToday({
   const played = useMemo(() => toPlayed(byDoc.baby_play), [byDoc]);
   const meds = useMemo(() => toMeds(byDoc.baby_meds), [byDoc]);
   const [skip, setSkip] = useState(0);
+  const [allTasks, setAllTasks] = useState(false);
+  const schedule = useNicaSchedule();
 
   const month = care.months;
   const stage = stageForAge(care);
@@ -82,8 +88,9 @@ export function BabyToday({
   const game = activityOfDay(month, today, played, skip);
   const past = age.months > LAST_GUIDE_MONTH;
 
-  const agenda = known ? dueRows(baby.birthDate, done, clockNow) : [];
-  const tasks = known ? babyTasksFor(age.days, (id) => !!done.tasks[id]).filter((t) => t.open !== "b-vacunas" || !t.id.startsWith("vac-")) : [];
+  // La próxima cita ya va arriba: si es la de una vacuna o un control, su fila sobra.
+  const agenda = known ? dueRows(baby.birthDate, done, clockNow, { vaccineSchedule: schedule, bookings }).filter((r) => !r.booked || r.booked.title !== nextEvent?.title) : [];
+  const tasks = known ? babyTasksFor(age.days, (id) => !!done.tasks[id]) : [];
   const mine = isMom ? "mama" : "papa";
   const pending = tasks.filter((t) => !done.tasks[t.id]).sort((a, b) => rank(a, mine) - rank(b, mine));
   const finished = tasks.filter((t) => done.tasks[t.id]);
@@ -110,7 +117,7 @@ export function BabyToday({
   ];
 
   return (
-    <div className="flex flex-col gap-10 px-[var(--gutter)] pt-6 pb-10 lg:px-8">
+    <div className="flex flex-col gap-10 px-[var(--gutter)] pt-2 pb-10 lg:px-8 lg:pt-8">
       {/* Quién es y cuánto tiene */}
       <section aria-labelledby="hoy-bebe">
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
@@ -131,7 +138,7 @@ export function BabyToday({
           <h2 id="hoy-anotar" className="font-display text-subtitle text-ink">Anotar</h2>
           <SectionAction onClick={() => onOpenTool("b-registro")} className="-mb-1.5">Ver el registro</SectionAction>
         </div>
-        <QuickLog entries={entries} ready={logKnown} now={now} age={age} month={month} feeding={baby.feeding} meds={meds} showToast={showToast} onManageMeds={() => onOpenTool("b-medicinas")} />
+        <QuickLog entries={entries} ready={logKnown} synced={logStatus === "ready"} now={now} age={age} month={month} feeding={baby.feeding} meds={meds} showToast={showToast} onManageMeds={() => onOpenTool("b-medicinas")} />
         {logKnown && totals.entries > 0 && (
           <p className="mt-3 text-meta text-ink-muted tabular-nums">
             Hoy: {totals.feeds} {totals.feeds === 1 ? "toma" : "tomas"}, {totals.wet} {totals.wet === 1 ? "pañal mojado" : "pañales mojados"}, {totals.dirty} {totals.dirty === 1 ? "sucio" : "sucios"} y {formatSpan(totals.sleepMs)} de sueño.
@@ -139,7 +146,7 @@ export function BabyToday({
         )}
       </section>
 
-      {alerts.length > 0 && <div className="flex flex-col gap-3">{alerts.map((a) => <Verdict key={a.id} level={a.level === "info" ? "home" : a.level} title={a.title} text={a.text} />)}</div>}
+      {alerts.length > 0 && <div className="flex flex-col gap-3">{alerts.map((a) => <Verdict key={a.id} level={a.level} title={a.title} text={a.text}><VerdictCall level={a.level} /></Verdict>)}</div>}
 
       <ListGroup edges className="-my-4">
         <ListRow onClick={onOpenSymptoms} aria-haspopup="dialog" tone="danger" leading={<HeartPulse size={20} strokeWidth={1.75} />} title="¿Algo no está bien?" meta="Señales de urgencia, síntomas y primeros auxilios" trailing="chevron" />
@@ -162,15 +169,20 @@ export function BabyToday({
                   leading={a.kind === "vacuna" ? <Syringe size={20} strokeWidth={1.75} className={a.late ? "text-terracotta-ink" : undefined} /> : <Stethoscope size={20} strokeWidth={1.75} className={a.late ? "text-terracotta-ink" : undefined} />}
                   title={a.title}
                   meta={a.meta}
-                  trailing={<RowButton tone={a.now ? "primary" : "default"} onClick={() => onOpenTool(a.kind === "vacuna" ? "b-vacunas" : "b-controles")}>Ver</RowButton>}
+                  trailing={<RowButton onClick={() => onOpenTool(a.kind === "vacuna" ? "b-vacunas" : "b-controles")}>Ver</RowButton>}
                 />
               ))}
               {milestonesDue && (
                 <ListRow onClick={() => onOpenTool("b-desarrollo")} leading={<Sparkles size={20} strokeWidth={1.75} />} title={`Mirar qué hace ya ${group.month === 12 ? "al año" : `a los ${group.label}`}`} meta={`${reviewed} de ${group.items.length} revisados`} trailing="chevron" />
               )}
             </ListGroup>
-            {pending.length > 0 && <TaskList tasks={pending} done={false} onToggle={toggleTask} onOpen={onOpenTool} mine={mine} className="mt-3" />}
-            {finished.length > 0 && <TaskList tasks={finished} done onToggle={toggleTask} onOpen={onOpenTool} mine={mine} />}
+            {pending.length > 0 && <TaskList tasks={allTasks ? pending : pending.slice(0, TASKS_SHOWN)} done={false} onToggle={toggleTask} onOpen={onOpenTool} mine={mine} className="mt-3" />}
+            {allTasks && finished.length > 0 && <TaskList tasks={finished} done onToggle={toggleTask} onOpen={onOpenTool} mine={mine} />}
+            {(pending.length > TASKS_SHOWN || finished.length > 0) && (
+              <SectionAction aria-expanded={allTasks} onClick={() => setAllTasks((v) => !v)} className="-ms-2 me-0">
+                {allTasks ? "Ver menos" : pending.length > TASKS_SHOWN ? `Ver ${pending.length - TASKS_SHOWN} más${finished.length ? ` y ${finished.length} ${finished.length === 1 ? "hecha" : "hechas"}` : ""}` : `Ver ${finished.length} ${finished.length === 1 ? "hecha" : "hechas"}`}
+              </SectionAction>
+            )}
           </>
         )}
       </Section>
@@ -201,6 +213,8 @@ export function BabyToday({
   );
 }
 
+/** Tareas a la vista de entrada: con un recién nacido, una lista larga no se lee. */
+const TASKS_SHOWN = 3;
 const rank = (t: BabyTask, mine: "mama" | "papa") => (t.who === mine ? 0 : t.who === "ambos" ? 1 : 2);
 
 function TaskList({ tasks, done, onToggle, onOpen, mine, className }: { tasks: readonly BabyTask[]; done: boolean; onToggle: (t: BabyTask) => void; onOpen: (t: BabyToolId) => void; mine: "mama" | "papa"; className?: string }) {
@@ -221,32 +235,8 @@ function TaskList({ tasks, done, onToggle, onOpen, mine, className }: { tasks: r
   );
 }
 
-type DueRow = { id: string; kind: "vacuna" | "control"; title: string; meta: string; now: boolean; late: boolean };
-
-/** Vacunas y controles que tocan, están por tocar o se atrasaron, del más urgente al más lejano. */
-export function dueRows(birthDate: string, done: { vaccines: Record<string, unknown>; checkups: Record<string, unknown> }, today: Date): DueRow[] {
-  const rows: (DueRow & { at: number })[] = [];
-  for (const g of vaccineGroups(12)) {
-    const missing = g.doses.filter((d) => !done.vaccines[d.id]);
-    const st = doseStatus(birthDate, g.month, missing.length === 0, today);
-    const due = doseDate(birthDate, g.month);
-    if (!due || st === "done" || st === "later") continue;
-    rows.push({
-      id: `v${g.month}`, kind: "vacuna", at: due.getTime(), now: st !== "soon", late: st === "late",
-      title: g.month === 0 ? "BCG, la vacuna del hospital" : `Vacunas ${g.month === 12 ? "del año" : `de los ${g.label}`}`,
-      meta: `${missing.map((d) => d.name).join(", ")}. ${st === "late" ? `Tocaban ${relativeDay(due, today)}: llévalo cuanto antes, no se empieza de cero` : st === "now" ? "Ya le tocan" : `Le tocan ${relativeDay(due, today)}`}`,
-    });
-  }
-  for (const c of CHECKUPS) {
-    const st = checkupStatus(birthDate, c, !!done.checkups[c.id], today);
-    const w = checkupWindow(birthDate, c);
-    // Un control atrasado deja de avisarse cuando ya llega el siguiente (salvo el primero, que no se salta).
-    if (!w || st === "done" || st === "later" || (st === "late" && (today.getTime() - w.to.getTime() > 30 * 86_400_000 || c.by === "aap"))) continue;
-    rows.push({
-      id: c.id, kind: "control", at: w.from.getTime(), now: st !== "soon", late: st === "late",
-      title: c.month === undefined ? "Su primer control" : `Control ${c.month === 1 ? "del mes" : c.month === 12 ? "del año" : `de los ${c.label}`}`,
-      meta: c.by === "aap" ? `Lo suma un pediatra particular. ${st === "soon" ? `Toca ${relativeDay(w.from, today)}` : "Ya le toca"}` : st === "late" ? "Se pasó la fecha: agéndenlo" : st === "now" ? "Ya le toca" : `Toca ${relativeDay(w.from, today)}`,
-    });
-  }
-  return rows.sort((a, b) => Number(b.late) - Number(a.late) || a.at - b.at);
+/** El esquema de vacunas de la app es el de Nicaragua: con otro país no se dice qué vacuna toca. */
+export function useNicaSchedule(): boolean {
+  const { defaults } = useCallTargets();
+  return defaults.country === null || defaults.country === "NI";
 }
