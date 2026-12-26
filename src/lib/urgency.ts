@@ -18,6 +18,9 @@ export type CareTeam = {
   country?: string;
   /** Línea de crisis de salud mental escrita a mano (manda sobre la del país). */
   crisisLine?: string;
+  /** Pediatra (desde que nace el bebé; se puede anotar antes). */
+  pedName?: string;
+  pedPhone?: string;
 };
 
 export type AlarmSign = {
@@ -262,7 +265,7 @@ const WEATHER_TEMP = /(^|\s)(hace|hay|habia|hara|estamos a|esta a|estaba a)\s+\d
 
 // Signos a los que no se aplica la negación ni la rebaja por pregunta: "no tengo ganas de vivir"
 // es una alarma, no una negación.
-const ALWAYS_HIGH = new Set(["salud-mental"]);
+const ALWAYS_HIGH = new Set(["salud-mental", "pp-mental"]);
 
 // ---------------------------------------------------------------------------
 // Detector local
@@ -481,6 +484,31 @@ export function detectAlarm(text: string, week?: number): AlarmResult {
   return { urgent: false, matches: callToday, confidence: informational ? "low" : "high" };
 }
 
+/**
+ * El mismo motor (raíces, «+», negación, preguntas generales) para otras listas de señales: el bebé y la mamá
+ * después del parto (src/lib/baby/babyUrgency.ts). `week` son semanas de vida del bebé en esas listas.
+ * `strong`: afirmadas; `weak`: solo negadas («no tiene fiebre»); `informational`: es una pregunta general.
+ */
+export function createSignMatcher(signs: readonly AlarmSign[], benign: readonly string[] = []) {
+  const compiled = signs.map(compileSign);
+  const skip = [...BENIGN_PHRASES, ...benign].map(normalizeText);
+  return (text: string, week?: number): { whole: string; strong: AlarmSign[]; weak: AlarmSign[]; informational: boolean } => {
+    let whole = normalizeText(text)
+      .replace(WEATHER_TEMP, " ")
+      // Aquí se habla en tercera persona («no tiene fiebre»): se lleva a la forma que ya entiende la negación.
+      .replace(/(^|\s)no (?:tiene|tuvo|ha tenido|presenta)(?=\s)/g, "$1no tengo");
+    for (const phrase of skip) whole = whole.split(phrase).join(" ");
+    const sentences = whole.split(/[!?;\n]+|\.(?!\d)/).map((s) => s.trim()).filter(Boolean);
+    const strong: AlarmSign[] = [];
+    const weak: AlarmSign[] = [];
+    for (const c of compiled) {
+      const r = matchSign(c, sentences, week);
+      if (r === "strong") strong.push(c.sign);
+      else if (r === "weak") weak.push(c.sign);
+    }
+    return { whole, strong, weak, informational: isInformationalQuestion(whole) };
+  };
+}
 
 export function isPreterm(week?: number): boolean {
   return typeof week === "number" && week < 37;
@@ -654,7 +682,7 @@ export function hospitalMapsUrl(ct?: CareTeam): { url: string; label: string; pe
 // ---------------------------------------------------------------------------
 // Utilidades de CareTeam (compartidas por store, Firestore y formulario)
 // ---------------------------------------------------------------------------
-export const CARE_TEAM_KEYS = ["obName", "obPhone", "hospitalName", "hospitalAddress", "emergencyNumber", "country", "crisisLine"] as const;
+export const CARE_TEAM_KEYS = ["obName", "obPhone", "hospitalName", "hospitalAddress", "emergencyNumber", "country", "crisisLine", "pedName", "pedPhone"] as const;
 
 /** Deja solo campos conocidos de tipo texto, recortados y no vacíos (máx. 200 caracteres). */
 export function sanitizeCareTeam(input: unknown): CareTeam {

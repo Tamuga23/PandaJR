@@ -2238,8 +2238,8 @@ export function listenToNudges(
 // =====================================================================================
 // La regla de «resto de subcolecciones» de firestore.rules ya la deja a los miembros.
 
-export type ActivityKind = "hug" | "mood" | "event" | "task" | "journal" | "name" | "match" | "kicks" | "spark";
-const ACTIVITY_KINDS: readonly ActivityKind[] = ["hug", "mood", "event", "task", "journal", "name", "match", "kicks", "spark"];
+export type ActivityKind = "hug" | "mood" | "event" | "task" | "journal" | "name" | "match" | "kicks" | "spark" | "baby";
+const ACTIVITY_KINDS: readonly ActivityKind[] = ["hug", "mood", "event", "task", "journal", "name", "match", "kicks", "spark", "baby"];
 
 /** Algo que hizo un miembro, contado sin su nombre («agendó «Ecografía»»): quien lee le antepone el nombre. */
 export type Activity = {
@@ -2303,6 +2303,84 @@ export function listenToActivity(pregnancyId: string, cb: (items: Activity[]) =>
       cb(items);
     },
     onError ?? warnListener("activity")
+  );
+}
+
+// =====================================================================================
+// EL BEBÉ YA NACIÓ: shared_data/baby, baby_vaccines, baby_checkups, baby_growth, baby_milestones, baby_tasks,
+// baby_supplies, baby_meds, baby_play y baby_log_{aaaa-mm-dd}
+// Forma única: { items: { [id]: { …, u, by, byName, byRole } }, updatedAt }
+// =====================================================================================
+// La regla de «resto de subcolecciones» de firestore.rules ya deja leer y escribir a los miembros: no hay reglas
+// nuevas. Cada elemento se escribe por su ruta (FieldPath), así que anotar a la vez en los dos teléfonos no pisa
+// nada. `u` es la hora del teléfono que lo escribió: sirve para no pisar algo más nuevo al reenviar lo pendiente.
+
+const BABY_DOC = /^baby(?:_(?:vaccines|checkups|growth|milestones|tasks|supplies|meds|play|log_\d{4}-\d{2}-\d{2}))?$/;
+export type BabyItems = Record<string, Record<string, unknown>>;
+
+function babyDocRef(pregnancyId: string, docName: string, itemId: string) {
+  if (!BABY_DOC.test(docName) || !itemId || itemId.length > 80) throw new TypeError("documento o elemento del bebé no válido");
+  return sharedRef(pregnancyId, docName);
+}
+
+/** Guarda un elemento (null lo borra). Sin red, Firestore lo encola mientras la app siga abierta. */
+export async function setBabyItem(pregnancyId: string, docName: string, itemId: string, value: Record<string, unknown> | null): Promise<void> {
+  await setDoc(
+    babyDocRef(pregnancyId, docName, itemId),
+    { items: { [itemId]: value === null ? deleteField() : stripUndefined(value) }, updatedAt: serverTimestamp() },
+    { mergeFields: [new FieldPath("items", itemId), "updatedAt"] }
+  );
+}
+
+/**
+ * Reenvía algo que quedó pendiente al cerrar la app sin señal. En transacción: si el otro teléfono ya guardó una
+ * versión más nueva del mismo elemento, se respeta la suya.
+ */
+export async function replayBabyItem(pregnancyId: string, docName: string, itemId: string, value: Record<string, unknown> | null, u: number): Promise<void> {
+  const ref = babyDocRef(pregnancyId, docName, itemId);
+  await withReconnect(() =>
+    runTransaction(db, async (tx) => {
+      const items = (await tx.get(ref)).data()?.items;
+      const current = isPlainObject(items) ? items[itemId] : undefined;
+      if (isPlainObject(current) && typeof current.u === "number" && current.u > u) return;
+      tx.set(
+        ref,
+        { items: { [itemId]: value === null ? deleteField() : stripUndefined(value) }, updatedAt: serverTimestamp() },
+        { mergeFields: [new FieldPath("items", itemId), "updatedAt"] }
+      );
+    })
+  );
+}
+
+/** Suma los elementos que falten, sin tocar los que ya existen (traspaso de «solo en este teléfono» al vincularse). */
+export async function mergeBabyDoc(pregnancyId: string, docName: string, incoming: BabyItems): Promise<void> {
+  const ref = babyDocRef(pregnancyId, docName, "items");
+  await withReconnect(() =>
+    runTransaction(db, async (tx) => {
+      const current = (await tx.get(ref)).data()?.items;
+      const add: BabyItems = {};
+      for (const [id, v] of Object.entries(incoming)) {
+        const mine = isPlainObject(current) ? current[id] : undefined;
+        if (!isPlainObject(mine)) add[id] = stripUndefined(v);
+      }
+      const ids = Object.keys(add);
+      if (ids.length === 0) return;
+      tx.set(ref, { items: add, updatedAt: serverTimestamp() }, { mergeFields: [...ids.map((id) => new FieldPath("items", id)), "updatedAt"] });
+    })
+  );
+}
+
+/** Llama siempre (sin documento → {}). Solo pasa los elementos con forma de objeto. */
+export function listenToBabyDoc(pregnancyId: string, docName: string, callback: (items: BabyItems, meta: SharedDocMeta) => void, onError?: ErrorCallback): () => void {
+  return listenSharedDoc(
+    pregnancyId,
+    docName,
+    (data, meta) => {
+      const items: BabyItems = {};
+      if (isPlainObject(data?.items)) for (const [id, v] of Object.entries(data.items)) if (isPlainObject(v)) items[id] = v;
+      callback(items, meta);
+    },
+    onError
   );
 }
 
