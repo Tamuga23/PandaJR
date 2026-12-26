@@ -26,7 +26,7 @@ import { VerdictCall } from "./LogSheets";
 import { QuickLog } from "./QuickLog";
 import { StageAdvice } from "./TopicViews";
 import type { BabyToolId } from "./types";
-import { btnSage, cx, focusRing, StatusNote, Verdict, type ShowToast } from "./ui";
+import { btnSage, cx, focusRing, LoadingNote, StatusNote, Verdict, type ShowToast } from "./ui";
 
 /** La planta del primer año: brota con él y florece al cumplir uno (GrowingPlant mide en semanas de embarazo). */
 export const plantWeek = (weeksOld: number) => Math.min(42, 3 + Math.floor((Math.min(weeksOld, 52) * 39) / 52));
@@ -155,7 +155,7 @@ export function BabyToday({
 
       {/* Lo que toca */}
       <Section title="Lo que toca">
-        {!known ? <StatusNote>Cargando lo que ya hicieron…</StatusNote> : (
+        {!known ? <LoadingNote>Cargando lo que ya hicieron…</LoadingNote> : (
           <>
             {nextEvent && (
               <ListGroup>

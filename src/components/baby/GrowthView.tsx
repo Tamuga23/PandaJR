@@ -13,7 +13,7 @@ import {
 import { newId, putItem, readItem, restoreItem, tellPartner, toMeasurements, useBabyDocs, useClock } from "@/lib/baby/store";
 import { formatCm, formatWeight, fromLbOz, parseNumber, toLbOz } from "@/lib/baby/units";
 import type { BabyToolProps } from "./types";
-import { btnOutline, btnPrimary, btnQuiet, cx, errorClass, field, helpClass, labelClass, Segmented, Sheet, shortDate, SourceList, StatusNote, type ShowToast } from "./ui";
+import { btnOutline, btnPrimary, btnQuiet, cx, errorClass, field, helpClass, labelClass, LoadingNote, Segmented, Sheet, shortDate, SourceList, type ShowToast } from "./ui";
 
 const METRICS: readonly { value: GrowthMetric; label: string }[] = [
   { value: "weight", label: "Peso" },
@@ -48,7 +48,7 @@ export function GrowthView({ baby, age, showToast, onEditBaby, open, active }: B
     <div className="flex flex-col gap-8 pb-10">
       <Segmented label="Medida" options={METRICS} value={metric} onChange={(v) => { setMetric(v); setPicked(null); }} />
 
-      {loading ? <StatusNote>Cargando las medidas…</StatusNote> : !baby.sex ? (
+      {loading ? <LoadingNote>Cargando las medidas…</LoadingNote> : !baby.sex ? (
         <div>
           <p className="text-body text-ink">Las curvas de la OMS son distintas para niños y niñas. Completa ese dato en su ficha para verlas.</p>
           <button type="button" onClick={onEditBaby} className={`${btnOutline} mt-3`}>Abrir la ficha del bebé</button>

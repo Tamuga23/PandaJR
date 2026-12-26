@@ -12,7 +12,7 @@ import { daysTo } from "@/lib/baby/health";
 import { AREA_LABEL, dueMilestones, milestoneGroupFor, MILESTONES, MILESTONE_SRC, type MilestoneArea, type MilestoneGroup, type MilestoneMark } from "@/lib/baby/milestones";
 import { putItem, readItem, restoreItem, tellPartner, toMilestoneMarks, toPlayed, useBabyDocs, useClock } from "@/lib/baby/store";
 import type { BabyToolProps } from "./types";
-import { btnOutline, btnQuiet, btnSage, cx, focusRing, insetFocus, Sheet, SourceList, StatusNote, Steps, type ShowToast } from "./ui";
+import { btnOutline, btnQuiet, btnSage, cx, focusRing, insetFocus, LoadingNote, Sheet, SourceList, Steps, type ShowToast } from "./ui";
 
 const AREAS: readonly MilestoneArea[] = ["social", "lenguaje", "pensar", "mover"];
 
@@ -52,7 +52,7 @@ export function DevelopmentView({ baby, age, month, showToast, open, onAsk, acti
           </div>
         </div>
       )}
-      {baby && status === "loading" ? <StatusNote>Cargando lo que marcaron…</StatusNote> : (
+      {baby && status === "loading" ? <LoadingNote>Cargando lo que marcaron…</LoadingNote> : (
         <ul role="list" className="-mx-[var(--gutter)] m-0 list-none divide-y divide-line border-y border-line p-0">
           {MILESTONES.map((g) => <GroupPanel key={g.month} group={g} open={openMonth === g.month} onToggle={() => setOpenMonth(openMonth === g.month ? 0 : g.month)} marks={baby ? marks : null} current={baby ? g.month === current.month : false} onSet={set} />)}
         </ul>

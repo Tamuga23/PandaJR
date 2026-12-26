@@ -77,6 +77,37 @@ test("sin señal y cerrando la app: se ve al volver y se manda solo cuando hay r
   assert.equal(morning.internals.pendingCount(PID), 0);
 });
 
+test("sin señal, anotar algo no hace desaparecer lo que ya se veía", async () => {
+  server.other(PID, DOC, "de-ella", { kind: "med", name: "Vitamina D", at: 1, u: 1 });
+  const day = await boot();
+  day.internals.openStream(PID, DOC);
+  await settle();
+  server.setOnline(false);
+  server.forgetQueue(); // se cerró la app; de noche se abre sin señal
+  const night = await boot();
+  night.internals.openStream(PID, DOC);
+  await settle();
+  void night.putItem(DOC, "mia", { kind: "diaper", at: 2 });
+  await settle();
+  assert.deepEqual(Object.keys(night.internals.entryOf(PID, DOC).items).sort(), ["de-ella", "mia"]);
+  assert.equal(night.internals.entryOf(PID, DOC).status, "cached");
+  // Y otra vez, abriendo de nuevo: la copia del teléfono sigue completa.
+  server.forgetQueue();
+  const later = await boot();
+  assert.deepEqual(Object.keys(later.internals.entryOf(PID, DOC).items).sort(), ["de-ella", "mia"]);
+});
+
+test("una copia vacía se distingue de no saber nada", async () => {
+  const app = await boot();
+  app.internals.openStream(PID, "baby_vaccines");
+  await settle();
+  server.setOnline(false);
+  server.forgetQueue();
+  const again = await boot();
+  assert.equal(again.internals.entryOf(PID, "baby_vaccines").status, "cached");
+  assert.equal(again.internals.entryOf(PID, "baby_growth").status, "loading");
+});
+
 test("lo pendiente no pisa algo más nuevo del otro teléfono", async () => {
   server.other(PID, "baby_meds", "vit-d", { name: "Vitamina D", dose: "vieja", u: 1 });
   server.setOnline(false);
@@ -117,6 +148,7 @@ test("si el servidor lo rechaza, se deshace y se ofrece reintentar", async () =>
   app.internals.onError((r) => { retry = r; });
   server.reject = true;
   assert.equal(await app.putItem(DOC, "a", { kind: "temp", tempC: 38.4, at: 1 }), false);
+  await settle();
   assert.equal(app.internals.entryOf(PID, DOC).items.a, undefined, "no se muestra como guardado lo que no se guardó");
   assert.ok(retry);
   server.reject = false;

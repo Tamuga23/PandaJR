@@ -74,7 +74,8 @@ export function maskName(text: string, name?: string): string {
   const first = name?.trim().split(/\s+/)[0];
   if (!first || first.length < 2) return text;
   const safe = first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, ALSO_WORDS.has(first.toLowerCase()) ? "gu" : "giu"), "mi bebé");
+  // Sin «lookbehind»: Safari no lo entiende antes de iOS 16.4.
+  return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, ALSO_WORDS.has(first.toLowerCase()) ? "gu" : "giu"), "$1mi bebé");
 }
 
 /** Instrucciones del modelo para esta etapa. `alarmNotice`: lo que encontró el detector local en este mensaje. */

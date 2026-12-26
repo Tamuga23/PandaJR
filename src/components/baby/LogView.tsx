@@ -12,7 +12,7 @@ import { toMeds, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import type { BabyToolProps } from "./types";
 import { EntrySheet, VerdictCall } from "./LogSheets";
 import { QuickLog } from "./QuickLog";
-import { clock, focusRing, shortDate, StatusNote, Verdict } from "./ui";
+import { clock, focusRing, LoadingNote, shortDate, StatusNote, Verdict } from "./ui";
 
 const ICON: Record<LogKind, React.ReactNode> = {
   feed: <Milk size={20} strokeWidth={1.75} />,
@@ -56,7 +56,7 @@ export function LogView({ baby, age, month, showToast, open, active }: BabyToolP
       {pending > 0 && (
         <p className="flex items-start gap-2 text-meta text-amber-ink">
           <CloudOff size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          {pending === 1 ? "1 anotación espera señal" : `${pending} anotaciones esperan señal`}. Están guardadas en este teléfono y se comparten solas al volver la conexión.
+          {pending === 1 ? "1 anotación espera señal. Está guardada en este teléfono y se comparte sola" : `${pending} anotaciones esperan señal. Están guardadas en este teléfono y se comparten solas`} al volver la conexión.
         </p>
       )}
 
@@ -76,7 +76,7 @@ export function LogView({ baby, age, month, showToast, open, active }: BabyToolP
             <Stat label="Sueño" value={formatSpan(totals.sleepMs)} />
           </dl>
         )}
-        {status === "loading" && <StatusNote>Cargando lo anotado…</StatusNote>}
+        {status === "loading" && <LoadingNote offline="Sin conexión: se ve lo que guardó este teléfono.">Cargando lo anotado…</LoadingNote>}
         {status === "error" && <StatusNote>No pudimos cargar el registro. Lo que anotes ahora se guarda igual.</StatusNote>}
         {known && list.length === 0 && <StatusNote>{back === 0 ? "Nada anotado todavía hoy." : "Ese día no anotaron nada."}</StatusNote>}
         {list.length > 0 && (

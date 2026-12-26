@@ -116,9 +116,10 @@ function entryOf(space: string, doc: string): Entry {
   const key = keyOf(space, doc);
   const found = entries.get(key);
   if (found) return found;
-  const cached = toItems(readJson(cacheKey(space, doc)));
-  const items = space === LOCAL ? cached : overlay(space, doc, cached);
-  const status: DocStatus = space === LOCAL ? "ready" : Object.keys(items).length > 0 ? "cached" : "loading";
+  const raw = readJson(cacheKey(space, doc));
+  const items = space === LOCAL ? toItems(raw) : overlay(space, doc, toItems(raw));
+  // Una copia vacía también es saber algo: la última vez no había nada.
+  const status: DocStatus = space === LOCAL ? "ready" : raw !== null || Object.keys(items).length > 0 ? "cached" : "loading";
   const e: Entry = { items, status, version: ++tick };
   entries.set(key, e);
   return e;
@@ -172,15 +173,19 @@ function openStream(space: string, doc: string): () => void {
   const existing = streams.get(key);
   if (existing) existing.users++;
   else {
+    // Firestore guarda en memoria solo lo escrito en esta sesión. Hasta la primera respuesta del servidor, lo que
+    // entrega está vacío o a medias (solo lo recién anotado) y taparía lo que este teléfono ya tenía: se ignora.
+    // Lo anotado ahora ya se ve, porque write() y la bandeja de salida lo ponen encima.
+    let answered = false;
     const stop = listenToBabyDoc(
       space,
       doc,
       (items, meta) => {
-        // Sin red y sin nada en caché no es «no hay nada»: es «no se sabe». Se espera al servidor.
-        if (meta.fromCache && !meta.exists) return;
+        if (!meta.fromCache) answered = true;
+        if (!answered) return;
         remote.set(key, items);
         const before = entryOf(space, doc);
-        commit(space, doc, overlay(space, doc, items), meta.fromCache && before.status !== "ready" ? "cached" : "ready");
+        commit(space, doc, overlay(space, doc, items), meta.fromCache ? before.status : "ready");
         if (!meta.fromCache) void flush(space);
       },
       () => {

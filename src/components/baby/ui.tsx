@@ -8,6 +8,7 @@
 import React, { useCallback, useId, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, Minus, Plus, X } from "lucide-react";
 import { ModalPortal } from "@/components/ModalPortal";
+import { useOnline } from "@/components/SyncBadge";
 import { useModalDialog } from "@/lib/useModalDialog";
 import { Z_CLASS } from "@/lib/layers";
 import { sourcesOf, SOURCES_CHECKED, type SourceId } from "@/lib/baby/sources";
@@ -386,4 +387,9 @@ export function Verdict({ level, title, text, children, live = true }: { level: 
 /** Cargando, sin conexión, vacío: siempre dice la verdad de lo que se sabe. */
 export function StatusNote({ children }: { children: React.ReactNode }) {
   return <p className="py-3 text-body text-ink-muted">{children}</p>;
+}
+/** Mientras no llega el dato. Sin red no se dice «cargando»: no va a llegar hasta que vuelva. */
+export function LoadingNote({ children, offline = "Sin conexión: este teléfono todavía no tiene una copia. Aparecerá al volver la señal." }: { children: string; offline?: string }) {
+  const online = useOnline();
+  return <StatusNote>{online ? children : offline}</StatusNote>;
 }

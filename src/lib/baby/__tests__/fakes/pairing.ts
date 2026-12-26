@@ -5,6 +5,8 @@ type Meta = { exists: boolean; fromCache: boolean };
 type Listener = (items: BabyItems, meta: Meta) => void;
 
 const docs = new Map<string, BabyItems>();
+/** La caché en memoria de Firestore: lo que llegó del servidor más lo escrito en esta sesión. */
+const memory = new Map<string, BabyItems>();
 const listeners = new Map<string, Set<Listener>>();
 let waiting: (() => void)[] = [];
 
@@ -26,15 +28,17 @@ export const server = {
     const go = waiting;
     waiting = [];
     go.forEach((f) => f());
-    for (const [k, set] of listeners) set.forEach((l) => l(structuredClone(docs.get(k) ?? {}), { exists: docs.has(k), fromCache: false }));
+    for (const k of listeners.keys()) deliver(k);
   },
   /** Cerrar la app: la cola en memoria de Firestore se pierde. */
   forgetQueue() {
     waiting = [];
     listeners.clear();
+    memory.clear();
   },
   reset() {
     docs.clear();
+    memory.clear();
     listeners.clear();
     waiting = [];
     server.online = true;
@@ -43,12 +47,20 @@ export const server = {
   },
 };
 
+const withItem = (items: BabyItems | undefined, id: string, value: Record<string, unknown> | null): BabyItems => {
+  const next = { ...(items ?? {}) };
+  if (value === null) delete next[id];
+  else next[id] = structuredClone(value);
+  return next;
+};
+function deliver(key: string) {
+  const items = docs.get(key) ?? {};
+  memory.set(key, structuredClone(items));
+  listeners.get(key)?.forEach((l) => l(structuredClone(items), { exists: docs.has(key), fromCache: false }));
+}
 function apply(key: string, id: string, value: Record<string, unknown> | null) {
-  const items = { ...(docs.get(key) ?? {}) };
-  if (value === null) delete items[id];
-  else items[id] = structuredClone(value);
-  docs.set(key, items);
-  if (server.online) listeners.get(key)?.forEach((l) => l(structuredClone(items), { exists: true, fromCache: false }));
+  docs.set(key, withItem(docs.get(key), id, value));
+  if (server.online) deliver(key);
 }
 const whenOnline = (f: () => void) =>
   new Promise<void>((ok, fail) => {
@@ -62,7 +74,18 @@ const whenOnline = (f: () => void) =>
   });
 
 export const currentUid = () => server.uid;
-export const setBabyItem = (pid: string, doc: string, id: string, value: Record<string, unknown> | null) => whenOnline(() => apply(server.key(pid, doc), id, value));
+export function setBabyItem(pid: string, doc: string, id: string, value: Record<string, unknown> | null) {
+  const key = server.key(pid, doc);
+  // Como Firestore: la escritura se ve enseguida en la escucha, con lo poco que haya en memoria.
+  memory.set(key, withItem(memory.get(key), id, value));
+  const known = structuredClone(memory.get(key)!);
+  queueMicrotask(() => listeners.get(key)?.forEach((l) => l(known, { exists: true, fromCache: true })));
+  return whenOnline(() => apply(key, id, value)).catch((e) => {
+    // Rechazada: Firestore quita la escritura de su memoria y avisa a la escucha.
+    queueMicrotask(() => deliver(key));
+    throw e;
+  });
+}
 export async function replayBabyItem(pid: string, doc: string, id: string, value: Record<string, unknown> | null, u: number) {
   if (!server.online) throw Object.assign(new Error("sin red"), { code: "unavailable" });
   if (server.reject) throw Object.assign(new Error("denegado"), { code: "permission-denied" });
@@ -82,8 +105,8 @@ export function listenToBabyDoc(pid: string, doc: string, cb: Listener): () => v
   listeners.set(key, set);
   queueMicrotask(() => {
     if (!set.has(cb)) return;
-    if (server.online) cb(structuredClone(docs.get(key) ?? {}), { exists: docs.has(key), fromCache: false });
-    else cb({}, { exists: false, fromCache: true });
+    if (server.online) deliver(key);
+    else cb(structuredClone(memory.get(key) ?? {}), { exists: memory.has(key), fromCache: true });
   });
   return () => set.delete(cb);
 }

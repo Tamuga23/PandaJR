@@ -20,7 +20,7 @@ import {
 } from "@/lib/baby/store";
 import { buildSummary } from "@/lib/baby/summary";
 import type { BabyToolProps } from "./types";
-import { Bullets, btnOutline, btnPrimary, btnQuiet, Choice, cx, dot, field, helpClass, insetFocus, labelClass, Sheet, shortDate, SourceList, StatusNote, whenText, type ShowToast } from "./ui";
+import { btnOutline, btnPrimary, btnQuiet, Bullets, Choice, cx, dot, field, helpClass, insetFocus, labelClass, LoadingNote, Sheet, shortDate, SourceList, StatusNote, whenText, type ShowToast } from "./ui";
 
 const STATUS_TEXT: Record<DoseStatus, string> = { done: "Puestas", now: "Toca ahora", late: "Atrasada", soon: "Pronto", later: "" };
 
@@ -64,7 +64,7 @@ export function VaccinesView({ baby, age, showToast, onBook, active }: BabyToolP
       ) : (
         <p className="text-body text-ink-muted">Esquema del MINSA de Nicaragua, edición 2022. Es gratis en los centros de salud. Si la tarjeta de vacunas dice otra cosa, vale la tarjeta.</p>
       )}
-      {loading && <StatusNote>Cargando las vacunas anotadas…</StatusNote>}
+      {loading && <LoadingNote>Cargando las vacunas anotadas…</LoadingNote>}
 
       {!other && !loading && vaccineGroups(12).map((g) => {
         const due = baby ? doseDate(baby.birthDate, g.month) : null;
@@ -282,7 +282,7 @@ export function CheckupsView({ baby, showToast, onBook, open, active }: BabyTool
   return (
     <div className="flex flex-col gap-9 pb-10">
       <p className="text-body text-ink-muted">Van aunque esté sano: así se detecta a tiempo lo que no se nota en casa. El MINSA marca siete en el primer año; un pediatra particular suele sumar los del mes 1 y el 9.</p>
-      {baby && status === "loading" ? <StatusNote>Cargando los controles…</StatusNote> : (
+      {baby && status === "loading" ? <LoadingNote>Cargando los controles…</LoadingNote> : (
         <ul role="list" className="-mx-[var(--gutter)] m-0 list-none divide-y divide-line border-y border-line p-0">
           {CHECKUPS.map((c) => {
             const w = baby ? checkupWindow(baby.birthDate, c) : null;
@@ -343,7 +343,7 @@ export function MedsView({ baby, showToast, active }: BabyToolProps) {
         <p className="text-body text-ink">Anota lo que indicó el pediatra, con sus palabras: así los dos dan lo mismo y nadie repite una dosis.</p>
         <p className="mt-2 text-body text-ink-muted">La app no calcula dosis. Dependen de su peso de hoy y de la concentración del frasco, y un error en un bebé es grave: siempre las escribe el pediatra.</p>
       </div>
-      {status === "loading" ? <StatusNote>Cargando las medicinas…</StatusNote> : meds.length > 0 && (
+      {status === "loading" ? <LoadingNote>Cargando las medicinas…</LoadingNote> : meds.length > 0 && (
         <ListGroup edges>
           {meds.map((m) => {
             const st = medStatus(m, entries, now);
