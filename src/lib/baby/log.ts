@@ -64,7 +64,9 @@ export function stoolConcern(color: StoolColor | undefined, ageDays: number): St
   }
   // Negro y pegajoso es meconio, lo normal de los primeros días.
   if (color === "meconio" && ageDays > 7) {
-    return { level: "today", title: "Popó negro", text: `Pasada la primera semana puede ser sangre: que lo vean hoy.${ageDays >= 60 ? " Si toma gotas de hierro puede ser por eso; pregúntalo igual." : ""}` };
+    return ageDays < 61
+      ? { level: "red", title: "Popó negro", text: "Pasada la primera semana puede ser sangre. Guarda el pañal o tómale una foto y ve a urgencias." }
+      : { level: "today", title: "Popó negro", text: "Puede ser sangre: tómale una foto y que lo vean hoy. Si toma gotas de hierro puede ser por eso; pregúntalo igual. Si está decaído, vomita o no come, ve a urgencias." };
   }
   return null;
 }

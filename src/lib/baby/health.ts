@@ -162,7 +162,7 @@ export const CHECKUPS: readonly Checkup[] = [
   },
   {
     id: "c-12m", label: "12 meses", month: 12, by: "minsa",
-    does: [...ALWAYS, "Antiparasitario, que el MINSA indica desde el año"],
+    does: [...ALWAYS, "Desparasitarlo, si el centro de salud lo indica"],
     ask: ["¿Qué vacunas le tocan al año?", "¿Cuánta leche de vaca puede tomar?", "¿Conviene un examen de sangre por la anemia?", "¿Cuándo lo llevamos al dentista?"],
   },
 ];

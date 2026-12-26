@@ -78,6 +78,13 @@ export function activitiesFor(month: number): Activity[] {
  * El juego de hoy: el mismo en los dos teléfonos (depende solo de la fecha y de lo anotado). Rota las áreas y deja
  * para el final lo que ya jugaron hace poco. `playedAt`: último día ("aaaa-mm-dd") en que jugaron cada uno.
  */
+/** «¿Dónde está papá?» lo juega quien lee: con mamá, «¿Dónde está mamá?». */
+export function forReader(a: Activity, isMom: boolean): Activity {
+  if (!isMom || a.id !== "escondidas") return a;
+  const swap = (s: string) => s.replace("está papá", "está mamá");
+  return { ...a, title: swap(a.title), steps: a.steps.map(swap) };
+}
+
 export function activityOfDay(month: number, today: string, playedAt: Readonly<Record<string, string>> = {}, skip = 0): Activity | null {
   const list = activitiesFor(month);
   if (list.length === 0) return null;

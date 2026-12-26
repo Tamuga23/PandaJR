@@ -64,7 +64,7 @@ export const BABY_URGENT: readonly BabySign[] = [
     keywords: [`sangre+${STOOL}|trasero|colita`, `${STOOL}+roj`],
   },
   {
-    id: "negro", title: "Popó negro", detail: "Después de la primera semana puede ser sangre. Guarda el pañal o tómale una foto.", minWeek: 1,
+    id: "negro", title: "Popó negro", detail: "Después de la primera semana puede ser sangre. Guarda el pañal o tómale una foto.", minWeek: 1, maxWeek: 8,
     keywords: ["popo|caca|heces|deposicion+negr"],
   },
   {
@@ -120,6 +120,7 @@ export const BABY_URGENT: readonly BabySign[] = [
 export const BABY_TODAY: readonly BabySign[] = [
   { id: "h-fiebre", title: "Fiebre", detail: "Tómale la temperatura y anótala. Con 38.3 °C o más antes de los 6 meses, 39.4 °C después, o más de 24 horas con fiebre, llama hoy.", minWeek: 13, keywords: ["fiebre", "calentura", "temperatura alta", "febril"] },
   { id: "h-amarillo", title: "Está amarillo", detail: "Que lo vean hoy aunque sea leve: puede hacer falta un examen de sangre rápido. Si ya bajó del ombligo o está muy dormido, ve a urgencias.", maxWeek: 12, keywords: ["amarill+piel|ojos|ojitos|cara|carita|pecho|blanco del ojo", "esta amarill", "esta un poco amarill", "algo amarill", "poco amarill", "se ve amarill", "se puso amarill", "lo veo amarill", "la veo amarill", "sigue amarill", "ictericia"] },
+  { id: "h-negro", title: "Popó negro", detail: "Puede ser sangre: que lo vean hoy. Si toma gotas de hierro puede ser por eso; pregúntalo igual.", minWeek: 9, keywords: ["popo|caca|heces|deposicion+negr"] },
   { id: "h-blanco", title: "Popó blanco o gris", detail: "Puede ser el hígado y el tiempo importa: que lo vean hoy. Guarda una foto.", keywords: ["popo|caca|heces|deposicion+blanc|gris|arcilla|sin color"] },
   { id: "h-diarrea", title: "Diarrea", detail: "Cuenta los pañales mojados y dale de tomar más seguido.", keywords: ["diarrea", "popo+aguad|liquid|como agua"] },
   { id: "h-llanto", title: "Llanto que no para", detail: "Si lleva más de 2 horas y nada lo calma, que lo vean.", keywords: ["no para de llorar", "no deja de llorar", "llora|llorando+horas|sin parar|inconsolable|toda la noche|todo el dia"] },

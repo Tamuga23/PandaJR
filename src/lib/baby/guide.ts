@@ -196,7 +196,7 @@ const COMER: Topic = {
         "Unas gotas de la misma leche sobre el pezón al terminar, y al aire.",
         "La leche se produce según cuánto se saca: más tomas dan más leche.",
         "Papá: agua y algo de comer para ella en cada toma. Da mucha sed.",
-        "Pecho rojo, caliente y duro con fiebre de 38\u00a0°C: que la vea un médico hoy. Puede seguir dando pecho.",
+        "Pecho rojo, caliente y duro con fiebre de 38\u00a0°C: puede ser una infección, y se trata hoy mismo, con su médico o en urgencias. Puede seguir dando pecho.",
       ],
       src: ["aap", "cdc-mama"],
     },
@@ -204,7 +204,7 @@ const COMER: Topic = {
       id: "comer-guardar",
       title: "Guardar la leche materna",
       points: [
-        "Recién extraída: hasta 4 horas fuera, si no pasa de 25\u00a0°C. En Managua casi siempre hace más: refrigérala de una vez.",
+        "Recién extraída: hasta 4 horas fuera, si no pasa de 25\u00a0°C. Con nuestro calor casi siempre hace más: refrigérala de una vez.",
         "En el refrigerador, al fondo y no en la puerta: hasta 4 días.",
         "En el congelador: lo mejor es usarla antes de 6 meses; aguanta hasta 12.",
         "Descongelada: 24 horas en el refrigerador, o 1 a 2 horas fuera. No se vuelve a congelar.",
@@ -219,7 +219,7 @@ const COMER: Topic = {
       title: "Preparar la fórmula sin errores",
       steps: [
         "Lávate las manos y usa un biberón limpio. Esterilízalo una vez al día los primeros 2 o 3 meses: 5 minutos en agua hirviendo.",
-        "Hierve el agua 1 minuto y déjala enfriar un poco. Para menores de 2 meses o prematuros, la OMS pide mezclarla todavía caliente (70\u00a0°C o más) porque el polvo no es estéril.",
+        "Hierve el agua 1 minuto. El polvo no es estéril, así que la OMS pide mezclarla todavía caliente, a 70\u00a0°C o más: es lo que mata las bacterias. Importa sobre todo antes de los 2 meses y en prematuros.",
         "Primero el agua, después el polvo, con la cuchara de la lata al ras. Ni más ni menos: aguada no alimenta y espesa puede enfermarlo.",
         "Tapa, gira hasta disolver y enfría bajo el chorro. Prueba unas gotas en tu muñeca: tibia, no caliente.",
         "Úsala antes de 2 horas, o guárdala en el refrigerador hasta 24. Si ya empezó a tomarla, 1 hora y se bota.",
@@ -276,7 +276,7 @@ const COMER: Topic = {
     {
       id: "comer-empezar",
       title: "Las primeras comidas",
-      from: 5,
+      from: 6,
       to: 8,
       points: [
         "Empieza con 2 o 3 cucharadas, 2 veces al día, después de una toma y con él despierto y tranquilo.",
@@ -416,7 +416,7 @@ const HIGIENE: Topic = {
     {
       id: "hig-bano",
       title: "El baño en tina",
-      from: 0,
+      lead: "Cuando el cordón ya se cayó y el ombligo está seco.",
       steps: [
         "Ten todo a mano antes de empezar: toalla abierta, pañal, ropa, jabón suave sin perfume.",
         "Agua: 5 a 8 cm, tibia. Pruébala con el codo: ni fría ni caliente (unos 37\u00a0°C).",
@@ -461,7 +461,7 @@ const HIGIENE: Topic = {
         "Pipí: uno el primer día, dos el segundo, tres el tercero; desde el quinto, 6 o más en 24 horas, de color claro.",
         "Popó: negro y pegajoso 2 o 3 días (meconio), después verdoso y luego amarillo mostaza con grumos si toma pecho, o más pastoso con fórmula.",
         "Desde el primer mes, con pecho puede hacer en cada toma o cada varios días. Si es blando y está bien, no es estreñimiento.",
-        "Blanco, gris o como arcilla: que lo vean hoy. Rojo, o negro después de la primera semana: urgencias.",
+        "Blanco, gris o como arcilla: que lo vean hoy. Rojo, o negro después de la primera semana: puede ser sangre, y antes de los 2 meses es urgencia.",
       ],
       src: ["aap", "minsa-146"],
     },
@@ -481,7 +481,7 @@ const HIGIENE: Topic = {
       id: "hig-calor",
       title: "Piel y calor",
       points: [
-        "Ropa de algodón, floja y de un solo piso. Tócale el pecho o la nuca para saber si tiene calor: manos y pies fríos no dicen nada.",
+        "Ropa de algodón, floja y de una sola capa. Tócale el pecho o la nuca para saber si tiene calor: manos y pies fríos no dicen nada.",
         "Sarpullido de calor (granitos rojos en cuello, pecho y pliegues): fresco, baño corto y sin cremas. Se quita solo.",
         "Granitos blancos en la nariz y acné de recién nacido: no se tocan.",
         "Costra láctea: un poco de aceite mineral, 15 minutos, cepillo suave y lavar.",
@@ -752,7 +752,7 @@ const USTEDES: Topic = {
         "Puntos: agua tibia después de orinar, secar a toquecitos, y frío envuelto en tela los primeros días.",
         "Cesárea: no cargar nada más pesado que el bebé hasta que el médico lo autorice, y sostener la herida con una almohada al toser o reír.",
         "Papá: durante esas semanas tú te agachas, tú cargas y tú levantas al bebé de la cuna.",
-        "Herida roja, caliente, que se abre o supura, o fiebre de 38\u00a0°C: que la vean hoy.",
+        "Herida roja, caliente, que se abre o supura, o fiebre de 38\u00a0°C: a urgencias, sin esperar a la cita.",
       ],
       src: ["acog", "cdc-mama"],
     },

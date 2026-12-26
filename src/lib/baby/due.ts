@@ -80,7 +80,7 @@ export function dueRows(
     push({
       id: `v${g.month}`, kind: "vacuna", at: due.getTime(), now: st !== "soon", late: st === "late",
       title: g.month === 0 ? "BCG, la vacuna del hospital" : `Vacunas ${g.month === 12 ? "del año" : `de los ${g.label}`}`,
-      meta: g.month === 0 ? "Si ya se la pusieron, anótenla. Si no, pregunten en el centro de salud" : `${missing.map((d) => d.name).join(", ")}. ${st === "late" ? `Tocaban ${relativeDay(due, today)}: llévalo cuanto antes, no se empieza de cero` : st === "now" ? "Ya le tocan" : `Le tocan ${relativeDay(due, today)}`}`,
+      meta: g.month === 0 ? "Si ya se la pusieron, anótenla. Si no, pregunten en el centro de salud" : `${missing.map((d) => d.name).join(", ")}. ${st === "late" ? `Tocaban ${relativeDay(due, today)}: llévalo cuanto antes, no se empieza de cero${missing.some((d) => d.id.startsWith("rota")) ? ". La del rotavirus tiene edad límite: pregunten si todavía la puede recibir" : ""}` : st === "now" ? "Ya le tocan" : `Le tocan ${relativeDay(due, today)}`}`,
     });
   }
   for (const c of CHECKUPS) {

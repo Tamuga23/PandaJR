@@ -82,7 +82,7 @@ export function Sheet({
         >
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-5 pb-4">
             <div className="min-w-0">
-              <h2 id={titleId} className="font-display text-title text-ink">{title}</h2>
+              <h2 id={titleId} className="font-display text-title text-ink break-words hyphens-auto">{title}</h2>
               {description && <p className="mt-0.5 text-meta text-ink-muted max-[300px]:sr-only">{description}</p>}
             </div>
             <button

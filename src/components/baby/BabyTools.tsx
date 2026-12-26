@@ -124,7 +124,7 @@ export function BabyHubIndex({ baby, age, care, month, active, bookings, onOpen,
       const due = dueRows(baby.birthDate, done, new Date(now), { vaccineSchedule: schedule, bookings });
       const v = due.find((d) => d.kind === "vacuna");
       const c = due.find((d) => d.kind === "control");
-      out["b-vacunas"] = !schedule ? "Las de su tarjeta" : v ? `${v.title.replace(/^Vacunas /, "Las ")}: ${v.booked ? v.meta.toLowerCase() : v.late ? "atrasadas" : v.now ? "tocan ahora" : "pronto"}` : "Al día con lo que anotaron";
+      out["b-vacunas"] = !schedule ? "Las de su tarjeta" : v?.id === "v0" ? "Falta anotar la BCG del hospital" : v ? `${v.title.replace(/^Vacunas /, "Las ")}: ${v.booked ? v.meta.toLowerCase() : v.late ? "atrasadas" : v.now ? "tocan ahora" : "pronto"}` : "Al día con lo que anotaron";
       out["b-controles"] = c ? `${c.title.replace(/^Control /, "El ")}: ${c.booked ? c.meta.toLowerCase() : c.late ? "se pasó la fecha" : c.now ? "toca ahora" : "pronto"}` : "Ninguno pendiente ahora";
       const sizes = withBirth(baby, toMeasurements(byDoc.baby_growth));
       const w = [...sizes].reverse().find((m) => m.weightG);
@@ -142,8 +142,9 @@ export function BabyHubIndex({ baby, age, care, month, active, bookings, onOpen,
     }
     const s = sleepBandFor(month);
     out["b-sueno"] = `De ${s.total[0]} a ${s.total[1]} horas al día`;
-    out["b-comer"] = feedingBandFor(month).label;
-    out["b-ano"] = `Van en: ${care.days <= 0 ? "su primer día" : ageLabel(care).toLowerCase()}`;
+    const f = feedingBandFor(month);
+    out["b-comer"] = f.solids ?? (baby.feeding === "formula" ? f.formula : f.milk);
+    out["b-ano"] = age.corrected && age.corrected.days < 0 ? "Todavía antes de su fecha probable" : `Van en: ${care.days <= 0 ? "su primer día" : ageLabel(care).toLowerCase()}`;
     return out;
   }, [baby, age, care, month, entries, byDoc, known, logKnown, now, clockNow, schedule, bookings]);
 

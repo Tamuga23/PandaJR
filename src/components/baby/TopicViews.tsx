@@ -101,9 +101,9 @@ function SleepNow({ baby, month, active }: BabyToolProps) {
             </div>
             <ol role="list" className="-mx-[var(--gutter)] m-0 list-none divide-y divide-line border-y border-line p-0">
               {plan.map((s) => (
-                <li key={s.label} className="flex items-baseline justify-between gap-3 px-[var(--gutter)] py-2.5">
+                <li key={s.label} className="flex flex-wrap items-baseline justify-between gap-x-3 px-[var(--gutter)] py-2.5">
                   <span className="text-body text-ink">{s.label}</span>
-                  <span className="shrink-0 text-body font-bold tabular-nums text-ink">{clockOf(s.from)}{s.to !== null && s.kind === "siesta" ? ` · ${formatSpan((s.to - s.from) * 60_000)}` : ""}</span>
+                  <span className="text-body font-bold tabular-nums text-ink">{clockOf(s.from)}{s.to !== null && s.kind === "siesta" ? ` · ${formatSpan((s.to - s.from) * 60_000)}` : ""}</span>
                 </li>
               ))}
             </ol>
@@ -281,7 +281,7 @@ export function YearView({ baby, care, isMom, open }: BabyToolProps) {
             ["Leche", feed.milk],
             ...(feed.solids ? [["Comidas", feed.solids] as const] : []),
             ...(vaccines.length ? [["Vacunas", vaccines.map((v) => v.name).join(", ")] as const] : []),
-            ...(checkups.length ? [["Control", checkups.map((c) => (c.by === "minsa" ? "MINSA" : "Pediatra particular")).join(", ")] as const] : []),
+            ...(checkups.length ? [["Control", checkups.map((c) => (c.by === "minsa" ? "El del MINSA" : "El que suma un pediatra particular")).join(", ")] as const] : []),
             ...(milestones ? [["Qué mirar", `${milestones.items.length} indicadores del desarrollo`] as const] : []),
             ["Juegos", `${activitiesFor(s.month).length} para esta edad`],
           ]}

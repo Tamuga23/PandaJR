@@ -12,11 +12,12 @@ PWA instalable a pantalla completa (móvil primero, con safe areas de iOS). En e
 
 - **La mamá primeriza embarazada.** Sigue su embarazo semana a semana: síntomas, citas con su obstetra, movimientos del bebé y contracciones. Muchas veces la usa con ansiedad, de noche, con poca luz y con una sola mano.
 - **El papá, como copiloto activo.** El enfoque explícito en el padre es una decisión de producto confirmada, no una suposición del copy. Recibe misiones, logística y guías concretas (por ejemplo, qué hacer entre contracciones) para quitarle carga mental a la mamá y participar desde el principio.
+- **La misma pareja, con el bebé en casa.** Desde que nace, los dos anotan y consultan de madrugada, con una mano y poco sueño. El papá sigue siendo copiloto: tiene tareas, turnos y juegos propios.
 - **Mercado:** familias hispanohablantes de Latinoamérica y de Estados Unidos. Español neutro, con tuteo.
 
 ## Product Purpose
 
-Acompañar a la pareja durante el embarazo con una sola verdad compartida: qué toca esta semana, quién hace qué y qué hacer si algo es urgente. El éxito se mide así:
+Acompañar a la pareja durante el embarazo y el primer año del bebé, con la vista puesta en los 6 años, con una sola verdad compartida: qué toca ahora, quién hace qué y qué hacer si algo es urgente. El éxito se mide así:
 - La mamá tiene menos carga mental.
 - El papá participa de verdad.
 - En un momento de alarma, la app lleva en un toque a quien hay que llamar.
@@ -57,6 +58,12 @@ Todo esto se apoya en contenido clínico alineado con guías públicas (ACOG, se
   - Diario, votador de nombres, maleta, plan de parto, presupuesto, lecturas, audios y PandaStory compartible.
   - Lecturas: artículos en español de fuentes públicas de salud (MedlinePlus, la Academia Americana de Pediatría y la FDA) según la semana, y libros publicados en español por trimestre, cada uno para la mamá, el papá o los dos. «Hoy» muestra el de la semana, el primero sin leer, y la biblioteca vive en Juntos. Cada uno marca «Leído» en lo suyo: con vínculo lo ven los dos («Ana lo leyó») y sin vínculo queda en este teléfono. Nadie del área de salud revisó la selección: la app no la presenta como recomendada por médicos. Los enlaces se leyeron uno por uno en octubre de 2026, y ninguno contradice las reglas de la app (contenido y criterios en `src/lib/lecturas.ts`).
   - PandaIA.
+- **El primer año (rama `feat/primer-anio`, diciembre de 2026):** al registrar el nacimiento, la Guía pasa a «Hoy» con el bebé y Juntos cambia a sus herramientas. Las decisiones, las fuentes y lo que falta confirmar están en `docs/primer-anio.md`.
+  - Registro compartido de tomas, pañales, sueño, temperatura, medicinas y leche extraída, que también anota sin señal.
+  - Vacunas y controles del MINSA de Nicaragua, medidas en las curvas de la OMS, indicadores del desarrollo de los CDC y un resumen para el pediatra.
+  - Sueño, comida, higiene, seguridad, llanto, primeros auxilios, insumos, juegos de 5 a 10 minutos y cuidado de los dos.
+  - Síntomas del bebé y de la mamá, con el pediatra en el equipo de salud.
+  - **La app no calcula ni da dosis de medicinas:** guarda la que escribió el pediatra. En PandaIA lo garantiza un filtro del servidor, no solo sus instrucciones.
 - **Alcance gestacional: semanas 1–42.** Decisión confirmada el 2026-09-26: se amplía de 1–40 para incluir el postérmino (41–42). Implementación pendiente.
 - **Capa de urgencia determinista:**
   - La lista única de señales de alarma vive en `src/lib/urgency.ts` y alimenta SOS, contadores, chat y servidor.
@@ -114,7 +121,7 @@ Todo esto se apoya en contenido clínico alineado con guías públicas (ACOG, se
 1. **La seguridad no depende de la IA ni de la red.** En cualquier pantalla con riesgo, la acción de llamar está a un toque y funciona sin conexión.
 2. **La app solo dice lo que es verdad.** Sin datos inventados, sin actividad de pareja simulada, sin deshacer falsos y sin sincronización fingida. Si algo solo vive en este teléfono, se dice.
 3. **La pareja es real y se ve.** Cada acción compartida lleva autor, y el papá tiene tareas y voz propias.
-4. **La semana manda.** El producto cambia con la semana gestacional, y lo cercano al parto (36+) pesa más.
+4. **La semana manda, y después la edad.** El producto cambia con la semana gestacional, y lo cercano al parto (36+) pesa más. Desde que nace, cambia con la edad del bebé (corregida si fue prematuro).
 5. **Sereno y directivo.** Tranquiliza sin alarmar en lo cotidiano y no duda en una emergencia.
 
 ## Accessibility & Inclusion
@@ -139,6 +146,7 @@ Todo esto se apoya en contenido clínico alineado con guías públicas (ACOG, se
   - `checklist_progress` (`items` y `meta` con autor).
   - `prep_{eventId}` y `care_team`.
   - `readings` (`read.{lecturaId}.{uid}` con `at`, `name` y `role`): lo leído de cada uno, por ítem y por persona (`setReadingRead`).
+  - `baby`, `baby_vaccines`, `baby_checkups`, `baby_growth`, `baby_milestones`, `baby_tasks`, `baby_supplies`, `baby_meds`, `baby_play` y `baby_log_{aaaa-mm-dd}`: el primer año, elemento por elemento (`setBabyItem`), con bandeja de salida en el teléfono (`src/lib/baby/store.ts`).
 - Subcolecciones: `baby_names/{n-slug}` (votos por uid), `nudges`, `journal` y `status_logs`.
 - Invitaciones en `invite_codes/{code}`.
 - Toda la API está en `src/lib/firebase/pairing.ts`:
@@ -171,3 +179,4 @@ Todo esto se apoya en contenido clínico alineado con guías públicas (ACOG, se
   - Signos de trombo.
   - Vómitos que impiden retener líquidos.
 - **"Llama hoy a tu obstetra"** (`CALL_TODAY_SIGNS`): señales que no son de emergencia pero requieren atención el mismo día.
+- **El primer año:** contenido y umbrales en `src/lib/baby/`, con sus fuentes en `docs/primer-anio.md`.

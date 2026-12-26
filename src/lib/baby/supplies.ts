@@ -65,7 +65,7 @@ export const SUPPLIES: readonly Supply[] = [
   ...s("ropa", 0, "must", [
     ["bodies", "Camisetas o bodies de algodón", "6 a 8", "Con broches al frente o de sobre: los primeros días no querrás pasarlos por la cabeza."],
     ["pijamas", "Pijamas o mamelucos delgados", "5", "De algodón, sin cordones ni botones sueltos."],
-    ["mantas", "Mantas delgadas de algodón", "4", "Para envolver, tapar del sol y poner en el piso."],
+    ["mantas", "Mantas delgadas de algodón", "4", "Para envolver, limpiar y poner en el piso. No tapes el coche con ellas: adentro se vuelve un horno."],
     ["gorro", "Gorro de algodón", "2", "Para las primeras horas y para salir. Dentro de casa y dormido, no."],
     ["calcetines", "Calcetines", "4 pares", "Zapatos no necesita hasta que camine afuera."],
   ]),

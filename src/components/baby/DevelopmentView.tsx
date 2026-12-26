@@ -6,7 +6,7 @@ import React, { useMemo, useState } from "react";
 import { ChevronDown, Shuffle } from "lucide-react";
 import { ListGroup, ListRow, Section } from "@/components/ui/List";
 import { CheckGlyph } from "@/components/ui/CheckGlyph";
-import { activitiesFor, activityOfDay, type Activity } from "@/lib/baby/activities";
+import { activitiesFor, activityOfDay, forReader, type Activity } from "@/lib/baby/activities";
 import { dayKey, parseDay } from "@/lib/baby/age";
 import { daysTo } from "@/lib/baby/health";
 import { AREA_LABEL, dueMilestones, milestoneGroupFor, MILESTONES, MILESTONE_SRC, type MilestoneArea, type MilestoneGroup, type MilestoneMark } from "@/lib/baby/milestones";
@@ -130,15 +130,16 @@ export function ActivityBody({ a }: { a: Activity }) {
   );
 }
 
-export function GamesView({ baby, month, showToast, active }: BabyToolProps) {
+export function GamesView({ baby, month, isMom, showToast, active }: BabyToolProps) {
   const now = useClock(3_600_000);
   const today = dayKey(now);
   const { byDoc } = useBabyDocs(["baby_play"], active && !!baby);
   const played = useMemo(() => toPlayed(byDoc.baby_play), [byDoc]);
   const [skip, setSkip] = useState(0);
   const [detail, setDetail] = useState<Activity | null>(null);
-  const game = activityOfDay(month, today, played, skip);
-  const list = activitiesFor(month);
+  const pick = activityOfDay(month, today, played, skip);
+  const game = pick && forReader(pick, isMom);
+  const list = activitiesFor(month).map((a) => forReader(a, isMom));
   const lastPlayed = (id: string) => {
     const d = played[id] ? parseDay(played[id]) : null;
     if (!d) return null;

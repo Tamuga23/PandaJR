@@ -10,7 +10,7 @@ import { feedingBandFor, sleepBandFor } from "./guide";
 import { NI_VACCINES } from "./health";
 import { milestoneGroupFor } from "./milestones";
 import { MOM_SIGNS } from "./postpartum";
-import { STAGE_GUIDE } from "./stages";
+import { guideFor } from "./stages";
 import { dangerSignsFor } from "./symptoms";
 
 export type BabyChatContext = {
@@ -83,7 +83,7 @@ export function babySystemPrompt(c: BabyChatContext, o: { role: "mama" | "papa";
   const care = c.correctedDays === undefined ? age : partsFromDays(c.correctedDays);
   const month = care.months;
   const stage = stageForAge(care);
-  const guide = STAGE_GUIDE[stage.id];
+  const guide = guideFor(age, care);
   const sleep = sleepBandFor(month);
   const feed = feedingBandFor(month);
   const hitos = milestoneGroupFor(month);

@@ -2790,9 +2790,10 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
         {/* El resto, por tema y sin repetir lo de «A mano esta semana»: cada fila dice lo que ya tienen dentro. */}
         {TOOL_GROUPS.map((group) => {
           const list = toolsIn(group.id);
-          if (list.length === 0) return null;
           return (
-            <Section key={group.id} as="h3" size="md" title={group.title}>
+            <React.Fragment key={group.id}>
+            {list.length > 0 && (
+            <Section as="h3" size="md" title={group.title}>
               <ListGroup>
                 {list.map((tool) => (
                   <ListRow
@@ -2808,9 +2809,12 @@ export function HerramientasView({ showToast, profile, openRequest, active = tru
                 ))}
               </ListGroup>
             </Section>
+            )}
+            {/* El primer año va con la preparación: se lee antes de que nazca. */}
+            {group.id === "preparacion" && <BeforeBirthGroup onOpen={openTool} rowRef={babyRowRef} onBorn={baby.onEditBaby} />}
+            </React.Fragment>
           );
         })}
-        <BeforeBirthGroup onOpen={openTool} rowRef={babyRowRef} onBorn={baby.onEditBaby} />
       </div>
       </>
       )}

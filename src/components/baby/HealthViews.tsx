@@ -32,6 +32,9 @@ function StatusTag({ status, done = "Listo" }: { status: DoseStatus; done?: stri
 
 /* ---------------------------------- Vacunas ---------------------------------- */
 
+/** «2.ª de 3», si la dosis es parte de una serie. */
+const serial = (v: VaccineDose) => (v.dose && v.dose !== "Dosis única" && !v.dose.startsWith("Dosis de") ? v.dose : undefined);
+
 export function VaccinesView({ baby, age, showToast, onBook, active }: BabyToolProps) {
   const today = useClock(3_600_000);
   const { byDoc, status } = useBabyDocs(["baby_vaccines"], active && !!baby);
@@ -86,8 +89,8 @@ export function VaccinesView({ baby, age, showToast, onBook, active }: BabyToolP
                   aria-haspopup="dialog"
                   leading={baby ? <CheckGlyph checked={!!done[v.id]} /> : <Syringe size={20} strokeWidth={1.75} />}
                   title={v.name}
-                  meta={done[v.id] ? `Puesta el ${shortDate(parseDay(done[v.id].at)!, today)}` : v.against}
-                  trailing={v.dose && v.dose !== "Dosis única" && !v.dose.startsWith("Dosis de") ? <span className="text-micro">{v.dose}</span> : undefined}
+                  meta={<>{serial(v) && <span className="hidden max-[300px]:inline">{serial(v)}. </span>}{done[v.id] ? `Puesta el ${shortDate(parseDay(done[v.id].at)!, today)}` : v.against}</>}
+                  trailing={serial(v) ? <span className="text-micro max-[300px]:hidden">{serial(v)}</span> : undefined}
                 />
               ))}
             </ListGroup>

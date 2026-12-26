@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { babyAge, careAge } from "../age";
 import { dueRows, presetFor, relativeDay } from "../due";
+import { guideFor, PRETERM_GUIDE, STAGE_GUIDE } from "../stages";
 
 const day = (s: string) => new Date(`${s}T12:00:00`);
 const none = { vaccines: {}, checkups: {} };
@@ -39,4 +41,14 @@ test("la fecha de la cita sugerida nunca es pasada", () => {
   assert.equal(presetFor("v0", BIRTH, day("2027-04-02")), null);
   assert.equal(relativeDay(day("2027-08-14"), day("2027-08-14")), "hoy");
   assert.equal(relativeDay(day("2027-08-15"), day("2027-08-14")), "en 1 día");
+});
+
+test("un prematuro antes de su fecha probable no recibe consejos del alta", () => {
+  const age = babyAge({ birthDate: "2027-03-05", gestationDays: 238 }, day("2027-04-10"))!;
+  assert.ok(age.corrected!.days < 0);
+  assert.equal(guideFor(age, careAge(age)), PRETERM_GUIDE);
+  const term = babyAge({ birthDate: BIRTH, gestationDays: 277 }, day("2027-04-05"))!;
+  assert.equal(guideFor(term, careAge(term)), STAGE_GUIDE.rn);
+  const later = babyAge({ birthDate: "2027-03-05", gestationDays: 238 }, day("2027-06-20"))!;
+  assert.notEqual(guideFor(later, careAge(later)), PRETERM_GUIDE);
 });

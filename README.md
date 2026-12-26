@@ -34,6 +34,12 @@ La mayoría de las apps de embarazo tratan a los padres como espectadores pasivo
 - **Votador de Nombres (Swipe):** Interfaz táctil interactiva estilo Tinder con filtros por género y detección de coincidencias de pareja (*Match!*).
 - **Plan de Parto:** Asistente paso a paso para definir preferencias de analgesia, acompañamiento y cordón umbilical.
 
+### 👶 El primer año del bebé
+- **Hoy:** anotar tomas, pañales y sueño en un toque (los dos teléfonos, también sin señal), lo que toca a su edad y un juego de 5 a 10 minutos.
+- **Salud:** vacunas y controles del MINSA de Nicaragua, curvas de crecimiento de la OMS, indicadores del desarrollo de los CDC y un resumen para el pediatra.
+- **Síntomas y primeros auxilios:** qué es urgencia, qué se llama hoy y qué se hace en casa. Funciona sin conexión y sin IA.
+- La app no da dosis de medicinas y no reemplaza al pediatra. Decisiones y fuentes en [`docs/primer-anio.md`](docs/primer-anio.md).
+
 ### 🤖 4. PandaIA — Asistente Inteligente
 - Respuestas obstétricas inmediatas y contextualizadas a la rutina familiar.
 - **Cerebro Operativo:** Escribe *"Agendar cita médica el 28 de septiembre"* y la IA parseará la fecha, el motivo y lo inyectará directamente en tu Agenda.
@@ -65,6 +71,13 @@ npm run dev
 ```
 
 Abre [http://localhost:3000](http://localhost:3000) en tu navegador para ver la aplicación.
+
+```bash
+# Pruebas de la lógica del primer año (sin red ni Firebase)
+npm test
+```
+
+Las variables de entorno están explicadas en `.env.example`. `GEMINI_MODEL` es opcional: cambia el modelo de PandaIA sin tocar código.
 
 ---
 

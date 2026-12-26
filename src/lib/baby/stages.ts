@@ -1,7 +1,7 @@
 // Guía por etapa del primer año: qué está pasando, qué hace papá, qué hace mamá, qué hacen juntos y de qué
 // estar pendientes. Mismo criterio que weeks.ts: un verbo, una acción y su porqué, en una o dos frases.
 // La edad es la de cuidado (corregida si nació antes de la semana 37). Fuentes: ids de sources.ts.
-import type { StageId } from "./age";
+import { stageForAge, type AgeParts, type StageId } from "./age";
 import type { SourceId } from "./sources";
 
 export type StageGuide = {
@@ -127,3 +127,19 @@ export const STAGE_GUIDE: Record<StageId, StageGuide> = {
     src: ["cdc-hitos", "minsa-144", "oms", "aap"],
   },
 };
+
+/** Prematuro que aún no llega a su fecha probable, o acaba de llegar: lo del alta y el cordón ya quedó atrás. */
+export const PRETERM_GUIDE: StageGuide = {
+  now: "Nació antes de tiempo: hasta su fecha probable crece como si siguiera adentro. Duerme más, come poco y seguido, y se cansa rápido. No lo compares con otros de su edad.",
+  forDad: "Piel con piel todo lo que puedas, también tú: le ayuda a mantener el calor, a respirar tranquilo y a subir de peso.",
+  forMom: "Si todavía se cansa al mamar, sácate leche 8 veces al día o más: así no baja la producción y es lo que mejor le cae.",
+  together: "Manos lavadas siempre, pocas visitas y nadie con gripe cerca. Pregunten qué controles extra necesita: ojos, oído y peso.",
+  watch: "Ve a urgencias si hace pausas al respirar, cambia de color, no quiere comer, cuesta despertarlo, o tiene menos de 36\u00a0°C o más de 37.5\u00a0°C en la axila.",
+  src: ["minsa-146", "oms", "aap"],
+};
+
+/** La guía que le toca hoy. `care`: edad de cuidado (corregida si fue prematuro). */
+export function guideFor(age: AgeParts, care: AgeParts): StageGuide {
+  if (care.days < age.days && care.days < 7 && age.days >= 7) return PRETERM_GUIDE;
+  return STAGE_GUIDE[stageForAge(care).id];
+}

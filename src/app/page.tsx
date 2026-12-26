@@ -2854,6 +2854,7 @@ export default function PandaJrApp() {
               bookings={events}
               momCard={
                 <MomStatusCard
+                  onOpenCare={() => openSymptoms({ person: "mama" })}
                   profile={profile}
                   remoteMomStatus={remoteMomStatus}
                   remoteLoaded={momStatusLoaded}
@@ -3192,10 +3193,19 @@ const MOOD_OPTIONS: { emoji: string; label: string }[] = [
   { emoji: "🧘‍♀️", label: "Tranquila" },
   { emoji: "🤰", label: "Pensando en el bebé" },
 ];
-const PRIMARY_MOODS = MOOD_OPTIONS.slice(0, 4);
-const QUICK_TAP_MOODS = MOOD_OPTIONS.slice(0, 3);
-const EXTRA_MOODS = MOOD_OPTIONS.slice(4);
-const moodLabel = (emoji?: string) => MOOD_OPTIONS.find((m) => m.emoji === emoji)?.label;
+/** Después del parto cambian: sin náuseas, y con la tristeza y la ansiedad a la vista (la depresión posparto se trata). */
+const AFTER_BIRTH_MOODS: typeof MOOD_OPTIONS = [
+  { emoji: "😊", label: "Bien" },
+  { emoji: "😴", label: "Con sueño" },
+  { emoji: "😢", label: "Triste" },
+  { emoji: "🤕", label: "Con dolor" },
+  { emoji: "😰", label: "Con ansiedad" },
+  { emoji: "😡", label: "Irritable" },
+  { emoji: "🥰", label: "Con mucho amor" },
+  { emoji: "🧘‍♀️", label: "Tranquila" },
+];
+const LOW_MOODS = new Set(["😢", "😰", "😭"]);
+const moodLabel = (emoji?: string) => (MOOD_OPTIONS.find((m) => m.emoji === emoji) ?? AFTER_BIRTH_MOODS.find((m) => m.emoji === emoji))?.label;
 
 function MomStatusCard({
   profile,
@@ -3205,7 +3215,10 @@ function MomStatusCard({
   showToast,
   onRequestLink,
   onInteractedToday,
+  onOpenCare,
 }: {
+  /** El bebé ya nació: ánimos del posparto y, si está triste o ansiosa, a dónde ir. */
+  onOpenCare?: () => void;
   profile: UserProfile;
   remoteMomStatus: MomStatus | null;
   /** Con vínculo: ya respondió el servidor (si no, "sin estado" podría ser falso). */
@@ -3336,9 +3349,12 @@ function MomStatusCard({
   // El emoji es el dato que se guarda y comparte; en pantalla se muestra su nombre (sin emoji como icono).
   const moodName = status?.emoji ? (moodLabel(status.emoji) ?? status.emoji) : null;
   const mood = moodName && moodName !== status?.text ? moodName : null;
-  const expandedInEdit = showMoreMoods || EXTRA_MOODS.some((m) => m.emoji === emoji);
-  const shownEditMoods = expandedInEdit ? MOOD_OPTIONS : PRIMARY_MOODS;
-  const careGestures = getCareGesturesForMood(status?.emoji);
+  const afterBirth = !!onOpenCare;
+  const moods = afterBirth ? AFTER_BIRTH_MOODS : MOOD_OPTIONS;
+  const expandedInEdit = showMoreMoods || moods.slice(4).some((m) => m.emoji === emoji);
+  const shownEditMoods = expandedInEdit ? moods : moods.slice(0, 4);
+  const careGestures = getCareGesturesForMood(status?.emoji, afterBirth);
+  const low = afterBirth && !!status?.emoji && LOW_MOODS.has(status.emoji);
 
   // Fase 6: una sección de la Guía (h2 en Alegreya), sin tarjeta ni degradado. La frase de mamá se lee
   // en Alegreya itálica: es su voz.
@@ -3431,6 +3447,18 @@ function MomStatusCard({
       <p className={status ? "mt-2 font-display text-subtitle font-normal italic text-ink" : "mt-3 text-body text-ink-muted"}>
         {body}
       </p>
+      {low && onOpenCare && (
+        <div className="mt-3 rounded-2xl bg-surface-sunken px-4 py-3">
+          <p className="text-body text-ink">
+            {isMama
+              ? "Los primeros días es común. Si llevas 2 semanas o más así, no es cansancio ni es tu culpa: tiene tratamiento. Si piensas en hacerte daño o en hacerle daño al bebé, llama ahora."
+              : "Los primeros días es común. Si lleva 2 semanas o más así, acompáñala a contárselo a su médico: tiene tratamiento. Si habla de hacerse daño, no la dejes sola y llama ahora."}
+          </p>
+          <button type="button" onClick={onOpenCare} className={`-ms-2 mt-1 inline-flex min-h-11 items-center rounded-full px-2 text-meta font-bold text-terracotta-ink transition-colors hover:bg-surface-hover ${FOCUS_RING}`}>
+            Qué mirar y a quién llamar
+          </button>
+        </div>
+      )}
 
       {isMama ? (
         <>
@@ -3443,7 +3471,7 @@ function MomStatusCard({
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                {QUICK_TAP_MOODS.map((m) => (
+                {moods.slice(0, 3).map((m) => (
                   <button
                     key={m.emoji}
                     type="button"

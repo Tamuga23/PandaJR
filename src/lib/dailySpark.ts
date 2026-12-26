@@ -299,6 +299,34 @@ const GESTURES_BY_MOOD: Readonly<Record<string, readonly CareGesture[]>> = {
   ],
 };
 
+/** Con el bebé en casa (los ánimos de AFTER_BIRTH_MOODS, en page.tsx, que no están arriba). */
+const GESTURES_AFTER_BIRTH: Readonly<Record<string, readonly CareGesture[]>> = {
+  // Con sueño
+  "😴": [
+    { id: "pp-sueno-turno", chipLabel: "Esta noche yo hago un turno", message: "Esta noche yo hago un turno completo. Duerme de corrido, que yo te aviso si hace falta." },
+    { id: "pp-sueno-siesta", chipLabel: "Duerme, yo me quedo con el bebé", message: "Acuéstate ya. Yo me quedo con el bebé hasta que despiertes." },
+    { id: "pp-sueno-casa", chipLabel: "Hoy yo resuelvo la casa", message: "Hoy la comida y la casa van por mi cuenta. Tú solo descansa." },
+  ],
+  // Triste
+  "😢": [
+    { id: "pp-triste-escucha", chipLabel: "Estoy contigo, te escucho", message: "Estoy contigo. No tienes que estar bien ni explicarme nada: te escucho." },
+    { id: "pp-triste-relevo", chipLabel: "Yo me quedo con el bebé", message: "Yo me quedo con el bebé un rato. Báñate, duerme o no hagas nada." },
+    { id: "pp-triste-medico", chipLabel: "¿Pido la cita y te acompaño?", message: "¿Quieres que pida la cita con tu médico y te acompañe? No tienes que pasarlo sola." },
+  ],
+  // Con ansiedad
+  "😰": [
+    { id: "pp-ansia-cerca", chipLabel: "Voy para allá, respira", message: "Voy para allá. Respira despacio conmigo: lo estás haciendo bien." },
+    { id: "pp-ansia-reviso", chipLabel: "Yo lo vigilo, tú suelta", message: "Yo lo estoy viendo y está bien. Suelta un rato, me toca a mí." },
+    { id: "pp-ansia-medico", chipLabel: "¿Lo hablamos con tu médico?", message: "¿Lo hablamos con tu médico? Pido la cita y voy contigo." },
+  ],
+  // Con dolor
+  "🤕": [
+    { id: "pp-dolor-llevo", chipLabel: "¿Qué te alcanzo?", message: "¿Qué te alcanzo? Agua, comida, la almohada: no te levantes." },
+    { id: "pp-dolor-carga", chipLabel: "Hoy no cargues nada", message: "Hoy no cargues nada más que al bebé. Lo demás es mío." },
+    { id: "pp-dolor-llamo", chipLabel: "¿Llamo a tu doctora?", message: "Si va a más o tienes fiebre, me dices y llamo a tu doctora ahora mismo." },
+  ],
+};
+
 const DEFAULT_GESTURES: readonly CareGesture[] = [
   { id: "def-antojo", chipLabel: "¿Se te antoja algo hoy?", message: "Estaba pensando en ustedes dos: ¿se te antoja algo rico hoy?" },
   { id: "def-cena", chipLabel: "Hoy yo me encargo de la cena", message: "Hoy descansa al final de la tarde, yo me encargo de la cena." },
@@ -306,7 +334,8 @@ const DEFAULT_GESTURES: readonly CareGesture[] = [
 ];
 
 /** Devuelve 3 gestos concretos adaptados a cómo se siente mamá hoy (más el abrazo = 4 opciones). */
-export function getCareGesturesForMood(momEmoji?: string): readonly CareGesture[] {
+export function getCareGesturesForMood(momEmoji?: string, afterBirth = false): readonly CareGesture[] {
+  if (afterBirth && momEmoji && momEmoji in GESTURES_AFTER_BIRTH) return GESTURES_AFTER_BIRTH[momEmoji];
   if (momEmoji && momEmoji in GESTURES_BY_MOOD) {
     return GESTURES_BY_MOOD[momEmoji];
   }

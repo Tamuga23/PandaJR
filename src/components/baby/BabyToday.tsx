@@ -11,14 +11,14 @@ import { AuthorChip } from "@/components/AuthorChip";
 import { GrowingPlant } from "@/components/GrowingPlant";
 import { BotanicalRule, ListGroup, ListRow, RowButton, Section, SectionAction } from "@/components/ui/List";
 import { CheckGlyph } from "@/components/ui/CheckGlyph";
-import { activityOfDay } from "@/lib/baby/activities";
+import { activityOfDay, forReader } from "@/lib/baby/activities";
 import { useCallTargets } from "@/lib/useCareTeam";
-import { ageLabel, dayKey, LAST_GUIDE_MONTH, stageForAge, type AgeParts, type BabyAge, type BabyProfile } from "@/lib/baby/age";
+import { ageLabel, dayKey, LAST_GUIDE_MONTH, type AgeParts, type BabyAge, type BabyProfile } from "@/lib/baby/age";
 import { feedingBandFor, sleepBandFor } from "@/lib/baby/guide";
 import { dueRows, type Booking } from "@/lib/baby/due";
 import { dayTotals, formatSpan, logAlerts } from "@/lib/baby/log";
 import { milestoneGroupFor } from "@/lib/baby/milestones";
-import { STAGE_GUIDE } from "@/lib/baby/stages";
+import { guideFor } from "@/lib/baby/stages";
 import { putItem, readItem, restoreItem, toDone, toMeds, toMilestoneMarks, toPlayed, useBabyDocs, useBabyLog, useClock } from "@/lib/baby/store";
 import { babyTasksFor, type BabyTask } from "@/lib/baby/tasks";
 import { ActivityBody, markPlayed } from "./DevelopmentView";
@@ -79,13 +79,14 @@ export function BabyToday({
   const schedule = useNicaSchedule();
 
   const month = care.months;
-  const stage = stageForAge(care);
-  const guide = STAGE_GUIDE[stage.id];
+  const guide = guideFor(age, care);
   const known = status === "ready" || status === "cached";
   const logKnown = logStatus === "ready" || logStatus === "cached";
   const alerts = logAlerts(entries, age.days, now);
   const totals = dayTotals(entries, clockNow, now);
-  const game = activityOfDay(month, today, played, skip);
+  // Un prematuro que no llega a su fecha todavía no está para juegos: piel con piel y tu voz.
+  const pick = age.corrected && age.corrected.days < 0 ? null : activityOfDay(month, today, played, skip);
+  const game = pick && forReader(pick, isMom);
   const past = age.months > LAST_GUIDE_MONTH;
 
   // La próxima cita ya va arriba: si es la de una vacuna o un control, su fila sobra.
@@ -141,7 +142,7 @@ export function BabyToday({
         <QuickLog entries={entries} ready={logKnown} synced={logStatus === "ready"} now={now} age={age} month={month} feeding={baby.feeding} meds={meds} showToast={showToast} onManageMeds={() => onOpenTool("b-medicinas")} />
         {logKnown && totals.entries > 0 && (
           <p className="mt-3 text-meta text-ink-muted tabular-nums">
-            Hoy: {totals.feeds} {totals.feeds === 1 ? "toma" : "tomas"}, {totals.wet} {totals.wet === 1 ? "pañal mojado" : "pañales mojados"}, {totals.dirty} {totals.dirty === 1 ? "sucio" : "sucios"} y {formatSpan(totals.sleepMs)} de sueño.
+            Hoy: {totals.feeds} {totals.feeds === 1 ? "toma" : "tomas"}, {totals.wet} {totals.wet === 1 ? "pañal mojado" : "pañales mojados"}{totals.sleepMs > 0 ? ", " : " y "}{totals.dirty} {totals.dirty === 1 ? "sucio" : "sucios"}{totals.sleepMs > 0 ? ` y ${formatSpan(totals.sleepMs)} de sueño` : ""}.
           </p>
         )}
       </section>

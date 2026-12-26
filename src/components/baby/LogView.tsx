@@ -90,10 +90,11 @@ export function LogView({ baby, age, month, showToast, open, active }: BabyToolP
                   aria-haspopup="dialog"
                   leading={ICON[e.kind]}
                   title={d.title}
-                  meta={d.detail || undefined}
+                  meta={<><span className="hidden tabular-nums max-[300px]:inline">{clock(e.at)}{d.detail ? " · " : ""}</span>{d.detail}</>}
                   trailing={
                     <span className="flex items-center gap-2">
-                      <span className="text-micro tabular-nums text-ink-subtle">{clock(e.at)}</span>
+                      {/* Con zoom al 200 % la hora baja a la segunda línea. */}
+                      <span className="text-micro tabular-nums text-ink-subtle max-[300px]:hidden">{clock(e.at)}</span>
                       {e.byRole && <AuthorChip name={e.byName} role={e.byRole} size="xs" title={`Anotado por ${e.byName ?? (e.byRole === "mama" ? "mamá" : "papá")}`} />}
                     </span>
                   }
